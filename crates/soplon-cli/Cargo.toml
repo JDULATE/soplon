@@ -1,0 +1,15 @@
+[package]
+name = "soplon-cli"
+description = "Soplón command line"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "soplon"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1.0.157"
+soplon-core.workspace = true
