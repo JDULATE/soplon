@@ -1,0 +1,92 @@
+# Soplón
+
+**Te cuenta qué le hizo un programa a tu Windows.**
+
+Soplón toma una foto del sistema antes de instalar algo y otra después, y te
+enseña lo que cambió. Te dice qué servicios y drivers aparecieron, qué
+programas arrancan ahora con Windows, qué tareas programadas y reglas del
+firewall son nuevas, y qué carpetas y claves del registro se crearon. Está
+escrito en Rust y no usa PowerShell, .NET ni servicios en segundo plano.
+
+> **Estado:** en desarrollo. Ya funcionan el motor y la línea de comandos;
+> faltan el filtro de ruido, la ventana y la opción de deshacer.
+
+## Uso
+
+```text
+soplon vigila -- C:\Descargas\instalador.exe
+```
+
+Soplón toma la foto de antes, ejecuta el instalador, espera a que termine y
+pulsa Enter, toma la foto de después y escribe el informe:
+
+```text
+Soplón · cambios entre 2026-12-27 10:31:05 y 2026-12-27 10:33:40
+6 cambios: 1 servicios y drivers · 1 arranque con Windows · 1 programas instalados · …
+
+■ SERVICIOS Y DRIVERS (1)
+  + Servicio nuevo: FooUpdate
+      Nombre: Foo Update Service
+      Ejecuta: "C:\Program Files\Foo\update.exe"
+      Inicio: automático
+
+■ ARRANQUE CON WINDOWS (1)
+  + Se añade al arranque: Foo
+      Ejecuta: "C:\Program Files\Foo\tray.exe --min"
+```
+
+| Orden | Qué hace |
+|---|---|
+| `soplon vigila [-- programa]` | Foto antes, instalas (o lo ejecuta Soplón), foto después e informe |
+| `soplon foto [nombre]` | Toma una foto y la guarda |
+| `soplon fotos` | Lista las fotos guardadas |
+| `soplon compara <antes> [<después>]` | Compara dos fotos, o una foto con el sistema ahora |
+| `soplon borra <foto>… \| --todas` | Borra fotos |
+
+Para el informe completo usa `--todo`, y para JSON, `--json`. Las fotos se
+guardan en `%LOCALAPPDATA%\soplon\fotos`. Abre la terminal **como
+administrador** para que Soplón vea también las tareas programadas.
+
+## Qué vigila
+
+| Zona | Dónde |
+|---|---|
+| Registro | `HKLM\SOFTWARE`, `HKLM\SYSTEM\CurrentControlSet\Services`, `HKCU\Software` |
+| Programas | `Program Files`, `Program Files (x86)`, `ProgramData` |
+| Datos del usuario | `AppData\Roaming`, `AppData\Local` (sin `Temp`) |
+| Windows | Tareas programadas (`System32\Tasks`), drivers y el primer nivel de `System32` y `SysWOW64` |
+| Accesos directos | Menú Inicio y escritorios |
+
+El informe agrupa los cambios por lo que significan: servicios y drivers,
+arranque, tareas, firewall, programas instalados, accesos directos, archivos
+de programa, datos y registro. Cuando aparece una clave o carpeta nueva, sale
+una sola vez con lo que contiene contado, no una línea por cada archivo.
+
+## Rendimiento
+
+Medido en un PC de desarrollo con 12 núcleos, que tiene 571.000 claves,
+900.000 valores y 893.000 archivos:
+
+| | |
+|---|---|
+| Foto completa | ~6 s |
+| Tamaño en disco | 41 MB |
+| Memoria | ~430 MB mientras toma la foto |
+| Ejecutable | ~0,5 MB |
+
+Cada zona se recorre en varios hilos, y el registro se lee con las llamadas
+Win32 directas. Comparar dos fotos es un recorrido lineal de dos listas
+ordenadas.
+
+## Compilar
+
+Necesitas Rust 1.88 o posterior.
+
+```text
+cargo build --release
+cargo test --workspace
+```
+
+## Licencia
+
+[MIT](LICENSE)
