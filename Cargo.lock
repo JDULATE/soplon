@@ -4137,6 +4137,7 @@ dependencies = [
  "lz4_flex",
  "postcard",
  "serde",
+ "serde_json",
  "thiserror 2.0.24",
  "windows-sys 0.101.0",
 ]

@@ -11,6 +11,7 @@ pub mod model;
 mod pool;
 pub mod report;
 pub mod store;
+pub mod undo;
 
 pub use model::*;
 

@@ -7,6 +7,8 @@ use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+mod undo;
+
 const HELP: &str = "\
 Soplón — te cuenta qué le hizo un programa a tu Windows
 
@@ -16,11 +18,18 @@ Uso:
   soplon fotos                           Lista las fotos guardadas
   soplon compara <antes> [<después>]     Compara dos fotos (sin <después>, con el sistema ahora)
   soplon borra <foto>… | --todas         Borra fotos guardadas
+  soplon deshacer <antes> [<después>]    Deshace lo que cambió (enseña el plan y pide confirmación)
+  soplon restaura <papelera>|ultima      Vuelve a dejar lo que se deshizo
+  soplon papeleras                       Lista las copias de seguridad de cada deshacer
 
 Opciones del informe:
   --todo    Muestra todos los cambios (si no, hasta 10 por categoría)
   --json    Escribe el informe en JSON
   --html <archivo>  Guarda también el informe como página HTML
+
+Opciones de deshacer y restaura:
+  --simular  Solo enseña lo que haría
+  --si       No pregunta (para scripts)
 
 Una foto se nombra por su ruta, su nombre (como 20261227-103105-antes) o «ultima».
 Las fotos se guardan en %LOCALAPPDATA%\\soplon\\fotos.
@@ -68,6 +77,9 @@ fn main() -> ExitCode {
         Some("fotos") => list(),
         Some("compara") => compare(&args[1..], &flags),
         Some("borra") => remove(&args[1..]),
+        Some("deshacer") => undo::deshacer(&args[1..]),
+        Some("restaura") => undo::restaura(&args[1..]),
+        Some("papeleras") => undo::papeleras(),
         Some(other) => Err(format!(
             "no conozco la orden «{other}». Prueba: soplon --help"
         )),
