@@ -1,8 +1,9 @@
 //! Turning raw changes into a report a person can read: grouped by what
 //! they mean (a new service, a new startup entry…) and described in Spanish.
 
+use crate::Error;
 use crate::diff::{Change, diff};
-use crate::model::{RootKind, Snapshot, Value, leaf, parent};
+use crate::model::{Meta, Records, RootKind, Value, leaf, parent};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -107,10 +108,11 @@ impl Report {
     }
 }
 
-pub fn build(before: &Snapshot, after: &Snapshot) -> Report {
-    let mut items: Vec<Item> = diff(before, after)
+pub fn build(before: &dyn Records, after: &dyn Records) -> Result<Report, Error> {
+    let (b, a) = (before.meta(), after.meta());
+    let mut items: Vec<Item> = diff(before, after)?
         .into_iter()
-        .map(|c| describe(c, before, after))
+        .map(|c| describe(c, b, a))
         .collect();
     items.sort_by(|a, b| {
         let k = |i: &Item| {
@@ -122,12 +124,12 @@ pub fn build(before: &Snapshot, after: &Snapshot) -> Report {
         };
         k(a).cmp(&k(b))
     });
-    Report {
-        before: before.taken.clone(),
-        after: after.taken.clone(),
-        admin: before.admin && after.admin,
+    Ok(Report {
+        before: b.taken.clone(),
+        after: a.taken.clone(),
+        admin: b.admin && a.admin,
         items,
-    }
+    })
 }
 
 const RUN_KEYS: [&str; 4] = [
@@ -137,7 +139,7 @@ const RUN_KEYS: [&str; 4] = [
     "\\microsoft\\windows\\currentversion\\explorer\\startupapproved",
 ];
 
-fn category(change: &Change, snap: &Snapshot) -> Category {
+fn category(change: &Change, snap: &Meta) -> Category {
     let path = change.path();
     let p = path.to_ascii_lowercase();
     if change.is_registry() {
@@ -176,7 +178,7 @@ fn category(change: &Change, snap: &Snapshot) -> Category {
     }
 }
 
-fn describe(change: Change, before: &Snapshot, after: &Snapshot) -> Item {
+fn describe(change: Change, before: &Meta, after: &Meta) -> Item {
     // Look things up in the photo where the thing exists.
     let snap = match &change {
         Change::KeyRemoved { .. }
@@ -207,11 +209,15 @@ fn describe(change: Change, before: &Snapshot, after: &Snapshot) -> Item {
     let mut details = Vec::new();
 
     let summary = match (&change, category) {
-        (Change::KeyAdded { path, .. } | Change::KeyRemoved { path, .. }, Category::Services)
-            if is_child_of(path, "services") =>
-        {
-            let v = snap.reg.get(path);
-            let get = |n: &str| v.and_then(|v| v.get(n));
+        (
+            Change::KeyAdded { path, own, .. } | Change::KeyRemoved { path, own, .. },
+            Category::Services,
+        ) if is_child_of(path, "services") => {
+            let get = |n: &str| {
+                own.iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(n))
+                    .map(|(_, v)| v)
+            };
             let driver = get("Type")
                 .and_then(Value::as_number)
                 .is_some_and(|t| t & 0x3 != 0);
@@ -227,11 +233,15 @@ fn describe(change: Change, before: &Snapshot, after: &Snapshot) -> Item {
             let what = if driver { "Driver" } else { "Servicio" };
             format!("{what} {}: {}", verb("nuevo", "eliminado"), leaf(path))
         }
-        (Change::KeyAdded { path, .. } | Change::KeyRemoved { path, .. }, Category::Programs)
-            if is_child_of(path, "uninstall") =>
-        {
-            let v = snap.reg.get(path);
-            let get = |n: &str| v.and_then(|v| v.get(n)).and_then(Value::as_text);
+        (
+            Change::KeyAdded { path, own, .. } | Change::KeyRemoved { path, own, .. },
+            Category::Programs,
+        ) if is_child_of(path, "uninstall") => {
+            let get = |n: &str| {
+                own.iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(n))
+                    .and_then(|(_, v)| v.as_text())
+            };
             let name = get("DisplayName").unwrap_or_else(|| leaf(path).to_string());
             if let Some(ver) = get("DisplayVersion") {
                 details.push(format!("Versión: {ver}"));
@@ -299,7 +309,12 @@ fn describe(change: Change, before: &Snapshot, after: &Snapshot) -> Item {
             });
             format!("Tarea {}: {task}", verb("nueva", "eliminada"))
         }
-        (Change::KeyAdded { path, keys, values }, _) => {
+        (
+            Change::KeyAdded {
+                path, keys, values, ..
+            },
+            _,
+        ) => {
             if *keys + *values > 0 {
                 details.push(format!(
                     "{}, {}",
@@ -309,7 +324,12 @@ fn describe(change: Change, before: &Snapshot, after: &Snapshot) -> Item {
             }
             format!("Clave nueva: {path}")
         }
-        (Change::KeyRemoved { path, keys, values }, _) => {
+        (
+            Change::KeyRemoved {
+                path, keys, values, ..
+            },
+            _,
+        ) => {
             if *keys + *values > 0 {
                 details.push(format!(
                     "{}, {}",
@@ -430,46 +450,40 @@ pub fn size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::diff::tests::{dir, file, key, snap};
-    use crate::model::{Root, RootKind};
+    use crate::diff::tests::snap;
+    use crate::model::{MemPhoto, Root, RootKind};
 
-    fn system() -> Snapshot {
+    fn system() -> MemPhoto {
         let mut s = snap();
-        s.reg_roots
+        s.meta
+            .reg_roots
             .push("HKLM\\SYSTEM\\CurrentControlSet\\Services".into());
-        s.reg_roots.push("HKCU\\Software".into());
-        s.file_roots.push(Root {
+        s.meta.reg_roots.push("HKCU\\Software".into());
+        s.meta.file_roots.push(Root {
             kind: RootKind::Tasks,
             path: "C:\\Windows\\System32\\Tasks".into(),
             shallow: false,
         });
-        s.file_roots.push(Root {
+        s.meta.file_roots.push(Root {
             kind: RootKind::RoamingAppData,
             path: "C:\\Users\\u\\AppData\\Roaming".into(),
             shallow: false,
         });
-        key(&mut s, "HKLM\\SYSTEM\\CurrentControlSet\\Services", &[]);
-        key(
-            &mut s,
+        s.key("HKLM\\SYSTEM\\CurrentControlSet\\Services", &[]);
+        s.key(
             "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
             &[],
         );
-        key(
-            &mut s,
+        s.key(
             "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
             &[],
         );
-        key(
-            &mut s,
-            "HKLM\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\FirewallRules",
+        s.key("HKLM\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\FirewallRules",
             &[],
         );
-        dir(&mut s, "C:\\Windows\\System32\\Tasks");
-        dir(
-            &mut s,
-            "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
-        );
-        dir(&mut s, "C:\\Program Files");
+        s.dir("C:\\Windows\\System32\\Tasks");
+        s.dir("C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup");
+        s.dir("C:\\Program Files");
         s
     }
 
@@ -477,9 +491,8 @@ mod tests {
     fn an_installer_footprint_reads_as_what_it_means() {
         let a = system();
         let mut b = a.clone();
-        b.taken = "2026-12-27 10:05:00".into();
-        key(
-            &mut b,
+        b.meta.taken = "2026-12-27 10:05:00".into();
+        b.key(
             "HKLM\\SYSTEM\\CurrentControlSet\\Services\\FooUpdate",
             &[
                 (
@@ -491,22 +504,18 @@ mod tests {
                 ("DisplayName", Value::string("Foo Update Service")),
             ],
         );
-        key(
-            &mut b,
+        b.key(
             "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
             &[("Foo", Value::string("C:\\Foo\\tray.exe --min"))],
         );
-        key(
-            &mut b,
+        b.key(
             "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{F00}",
             &[
                 ("DisplayName", Value::string("Foo Suite")),
                 ("DisplayVersion", Value::string("3.1")),
             ],
         );
-        key(
-            &mut b,
-            "HKLM\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\FirewallRules",
+        b.key("HKLM\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\FirewallRules",
             &[(
                 "{R1}",
                 Value::string(
@@ -514,16 +523,14 @@ mod tests {
                 ),
             )],
         );
-        file(&mut b, "C:\\Windows\\System32\\Tasks\\FooUpdateTask", 3000);
-        file(
-            &mut b,
-            "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\Foo.lnk",
+        b.file("C:\\Windows\\System32\\Tasks\\FooUpdateTask", 3000);
+        b.file("C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\Foo.lnk",
             900,
         );
-        dir(&mut b, "C:\\Program Files\\Foo");
-        file(&mut b, "C:\\Program Files\\Foo\\foo.exe", 3 * 1024 * 1024);
+        b.dir("C:\\Program Files\\Foo");
+        b.file("C:\\Program Files\\Foo\\foo.exe", 3 * 1024 * 1024);
 
-        let r = build(&a, &b);
+        let r = build(&a, &b).unwrap();
         let lines: Vec<(Category, &str)> = r
             .items
             .iter()
@@ -559,13 +566,12 @@ mod tests {
     #[test]
     fn a_removed_service_is_described_from_the_photo_before() {
         let mut a = system();
-        key(
-            &mut a,
+        a.key(
             "HKLM\\SYSTEM\\CurrentControlSet\\Services\\foodrv",
             &[("Type", Value::dword(1)), ("Start", Value::dword(0))],
         );
         let b = system();
-        let r = build(&a, &b);
+        let r = build(&a, &b).unwrap();
         assert_eq!(r.items.len(), 1);
         assert_eq!(r.items[0].summary, "Driver eliminado: foodrv");
         assert_eq!(r.items[0].kind, Kind::Removed);
