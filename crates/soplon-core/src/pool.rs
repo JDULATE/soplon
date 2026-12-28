@@ -60,12 +60,14 @@ impl<T> Queue<T> {
 }
 
 /// Runs `work` on every seed, and on whatever it offers back to the queue,
-/// over `threads` threads. Each thread keeps its own accumulator; they are
+/// over `threads` threads. Each thread keeps its own accumulator, made by
+/// `init`; they are
 /// returned in no particular order.
-pub fn run<T, A, F>(seeds: Vec<T>, threads: usize, work: F) -> Vec<A>
+pub fn run<T, A, I, F>(seeds: Vec<T>, threads: usize, init: I, work: F) -> Vec<A>
 where
     T: Send,
-    A: Send + Default,
+    A: Send,
+    I: Fn() -> A + Sync,
     F: Fn(T, &Queue<T>, &mut A) + Sync,
 {
     let q = Queue {
@@ -82,7 +84,7 @@ where
                 std::thread::Builder::new()
                     .stack_size(16 << 20)
                     .spawn_scoped(s, || {
-                        let mut acc = A::default();
+                        let mut acc = init();
                         while let Some(t) = q.next() {
                             work(t, &q, &mut acc);
                             q.done();
@@ -107,25 +109,35 @@ mod tests {
     #[test]
     fn every_task_runs_exactly_once() {
         let depth = 14u32;
-        let counts = run(vec![0u32], 8, |level, q, acc: &mut u64| {
-            let mut stack = vec![level];
-            while let Some(l) = stack.pop() {
-                *acc += 1;
-                if l < depth {
-                    for _ in 0..2 {
-                        if let Err(t) = q.offer(l + 1) {
-                            stack.push(t);
+        let counts = run(
+            vec![0u32],
+            8,
+            || 0u64,
+            |level, q, acc: &mut u64| {
+                let mut stack = vec![level];
+                while let Some(l) = stack.pop() {
+                    *acc += 1;
+                    if l < depth {
+                        for _ in 0..2 {
+                            if let Err(t) = q.offer(l + 1) {
+                                stack.push(t);
+                            }
                         }
                     }
                 }
-            }
-        });
+            },
+        );
         assert_eq!(counts.iter().sum::<u64>(), (1u64 << (depth + 1)) - 1);
     }
 
     #[test]
     fn no_seeds_means_no_work() {
-        let out = run(Vec::<u8>::new(), 4, |_, _, acc: &mut u32| *acc += 1);
+        let out = run(
+            Vec::<u8>::new(),
+            4,
+            || 0u32,
+            |_, _, acc: &mut u32| *acc += 1,
+        );
         assert_eq!(out.iter().sum::<u32>(), 0);
     }
 }

@@ -1,7 +1,8 @@
 //! `soplon`: the command line.
 
+use soplon_core::Meta;
 use soplon_core::report::{self, Report};
-use soplon_core::{Snapshot, store};
+use soplon_core::store::{self, Photo};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -80,15 +81,26 @@ fn dir() -> PathBuf {
     store::default_dir()
 }
 
+/// Takes a photo of the system into `path`.
 #[cfg(windows)]
-fn snapshot() -> Snapshot {
-    soplon_core::collect::take(&soplon_core::collect::Options::default())
+fn snapshot(path: &std::path::Path) -> Result<Meta, String> {
+    soplon_core::collect::take(&soplon_core::collect::Options::default(), path)
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(not(windows))]
-fn snapshot() -> Snapshot {
-    eprintln!("soplon: solo funciona en Windows");
-    std::process::exit(1);
+fn snapshot(_: &std::path::Path) -> Result<Meta, String> {
+    Err("solo funciona en Windows".into())
+}
+
+#[cfg(windows)]
+fn now() -> String {
+    soplon_core::collect::local_time()
+}
+
+#[cfg(not(windows))]
+fn now() -> String {
+    String::new()
 }
 
 #[cfg(windows)]
@@ -111,27 +123,33 @@ fn warn_admin() {
 }
 
 /// Takes and saves a photo, saying what it holds.
-fn photo(label: Option<&str>) -> Result<(Snapshot, PathBuf), String> {
+fn photo(label: Option<&str>) -> Result<Photo, String> {
+    let path = dir().join(store::file_name(&now(), label));
+    shoot(&path)?;
+    eprintln!("  {}", path.display());
+    Photo::open(&path).map_err(|e| e.to_string())
+}
+
+/// Takes a photo into `path`, saying how it went.
+fn shoot(path: &std::path::Path) -> Result<Meta, String> {
     eprint!("Tomando la foto…");
     let _ = std::io::stderr().flush();
-    let snap = snapshot();
-    let path = dir().join(store::file_name(&snap.taken, label));
-    let bytes = store::save(&snap, &path).map_err(|e| e.to_string())?;
+    let meta = snapshot(path)?;
+    let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     eprintln!(
         " lista en {:.1} s: {} claves, {} valores y {} archivos y carpetas ({}).",
-        snap.millis as f64 / 1000.0,
-        thousands(snap.reg.len()),
-        thousands(snap.values()),
-        thousands(snap.files.len()),
+        meta.millis as f64 / 1000.0,
+        thousands(meta.keys),
+        thousands(meta.values),
+        thousands(meta.files),
         report::size(bytes),
     );
-    eprintln!("  {}", path.display());
-    Ok((snap, path))
+    Ok(meta)
 }
 
 fn watch(program: &[String], flags: &Flags) -> Result<(), String> {
     warn_admin();
-    let (before, _) = photo(Some("antes"))?;
+    let before = photo(Some("antes"))?;
     if let Some((cmd, args)) = program.split_first() {
         eprintln!("\nEjecutando {cmd}…");
         let status = std::process::Command::new(cmd)
@@ -148,8 +166,9 @@ fn watch(program: &[String], flags: &Flags) -> Result<(), String> {
         .lock()
         .read_line(&mut line)
         .map_err(|e| e.to_string())?;
-    let (after, _) = photo(Some("despues"))?;
-    print_report(&report::build(&before, &after), flags);
+    let after = photo(Some("despues"))?;
+    let r = report::build(&before, &after).map_err(|e| e.to_string())?;
+    print_report(&r, flags);
     Ok(())
 }
 
@@ -159,10 +178,22 @@ fn list() -> Result<(), String> {
         println!("No hay fotos guardadas. Toma una con: soplon foto");
         return Ok(());
     }
+    println!(
+        "{:<34} {:<19} {:>9} {:>11} {:>9}",
+        "FOTO", "TOMADA", "CLAVES", "ARCHIVOS", "TAMAÑO"
+    );
     for p in &photos {
-        let size = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
         let name = p.file_stem().and_then(|s| s.to_str()).unwrap_or("?");
-        println!("{name:<40} {:>9}", report::size(size));
+        match Photo::open(p) {
+            Ok(ph) => println!(
+                "{name:<34} {:<19} {:>9} {:>11} {:>9}",
+                ph.meta.taken,
+                thousands(ph.meta.keys),
+                thousands(ph.meta.files),
+                report::size(ph.size()),
+            ),
+            Err(e) => println!("{name:<34} (no se puede leer: {e})"),
+        }
     }
     println!("\n{} fotos en {}", photos.len(), dir().display());
     Ok(())
@@ -208,18 +239,24 @@ fn compare(args: &[String], flags: &Flags) -> Result<(), String> {
     let Some(first) = args.first() else {
         return Err("falta la foto de antes. Uso: soplon compara <antes> [<después>]".into());
     };
-    let before = store::load(&resolve(first)?).map_err(|e| e.to_string())?;
+    let before = Photo::open(&resolve(first)?).map_err(|e| e.to_string())?;
     let after = match args.get(1) {
-        Some(second) => store::load(&resolve(second)?).map_err(|e| e.to_string())?,
+        Some(second) => Photo::open(&resolve(second)?).map_err(|e| e.to_string())?,
         None => {
             warn_admin();
-            eprint!("Tomando una foto del sistema ahora…");
-            let s = snapshot();
-            eprintln!(" lista en {:.1} s.", s.millis as f64 / 1000.0);
-            s
+            // A temporary photo, in the temp folder that photos leave out.
+            let tmp =
+                std::env::temp_dir().join(format!("soplon-ahora-{}.snap", std::process::id()));
+            let taken = shoot(&tmp).and_then(|_| Photo::open(&tmp).map_err(|e| e.to_string()));
+            let report =
+                taken.and_then(|now| report::build(&before, &now).map_err(|e| e.to_string()));
+            let _ = std::fs::remove_file(&tmp);
+            print_report(&report?, flags);
+            return Ok(());
         }
     };
-    print_report(&report::build(&before, &after), flags);
+    let r = report::build(&before, &after).map_err(|e| e.to_string())?;
+    print_report(&r, flags);
     Ok(())
 }
 
@@ -301,7 +338,7 @@ fn render(out: &mut impl Write, r: &Report, all: bool) -> std::io::Result<()> {
     Ok(())
 }
 
-fn thousands(n: usize) -> String {
+fn thousands(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {

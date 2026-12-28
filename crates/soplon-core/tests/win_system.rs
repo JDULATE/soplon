@@ -5,7 +5,8 @@
 use soplon_core::collect::{Options, take};
 use soplon_core::diff::Change;
 use soplon_core::report::{self, Category};
-use soplon_core::{Root, RootKind, Value, store};
+use soplon_core::store::Photo;
+use soplon_core::{Rec, Records, Root, RootKind, Value};
 use std::fs;
 use windows_sys::Win32::System::Registry::*;
 
@@ -67,9 +68,14 @@ fn changes_to_the_real_registry_and_disk_are_seen() {
         }],
         exclude: vec![],
     };
-    let before = take(&opts);
-    assert_eq!(before.reg_roots.len(), 1);
-    assert_eq!(before.file_roots.len(), 1);
+    let photo_a = dir.with_extension("a.snap");
+    let photo_b = dir.with_extension("b.snap");
+    let meta = take(&opts, &photo_a).unwrap();
+    assert_eq!(meta.reg_roots.len(), 1);
+    assert_eq!(meta.file_roots.len(), 1);
+    assert_eq!((meta.keys, meta.values, meta.files), (1, 2, 3));
+    let before = Photo::open(&photo_a).unwrap();
+    assert_eq!(before.meta, meta);
 
     set_string(&sub, "Cambia", "después");
     set_string(&sub, "Nuevo", "C:\\Programa\\nuevo.exe");
@@ -79,23 +85,23 @@ fn changes_to_the_real_registry_and_disk_are_seen() {
     fs::write(dir.join("cambia.txt"), "12345").unwrap();
     fs::remove_dir(dir.join("vieja")).unwrap();
 
-    let after = take(&opts);
-    // A photo survives the disk unchanged.
-    let path = dir.with_extension("snap");
-    store::save(&after, &path).unwrap();
-    assert_eq!(store::load(&path).unwrap(), after);
-    fs::remove_file(&path).unwrap();
-
-    let root = format!("HKCU\\{sub}");
-    let changes = soplon_core::diff::diff(&before, &after);
+    take(&opts, &photo_b).unwrap();
+    let after = Photo::open(&photo_b).unwrap();
+    let changes = soplon_core::diff::diff(&before, &after).unwrap();
+    let r = report::build(&before, &after).unwrap();
     delete_tree(&sub);
     fs::remove_dir_all(&dir).unwrap();
+    fs::remove_file(&photo_a).unwrap();
+    fs::remove_file(&photo_b).unwrap();
 
+    let root = format!("HKCU\\{sub}");
+    let d = dir.to_str().unwrap();
     assert!(
         changes.contains(&Change::KeyAdded {
             path: format!("{root}\\Hija"),
             keys: 1,
-            values: 1
+            values: 1,
+            own: vec![],
         }),
         "{changes:#?}"
     );
@@ -108,9 +114,8 @@ fn changes_to_the_real_registry_and_disk_are_seen() {
     assert!(changes.contains(&Change::ValueAdded {
         key: root.clone(),
         name: "Nuevo".into(),
-        value: Value::string("C:\\Programa\\nuevo.exe")
+        value: Value::string("C:\\Programa\\nuevo.exe"),
     }));
-    let d = dir.to_str().unwrap();
     assert!(changes.contains(&Change::DirAdded {
         path: format!("{d}\\nueva"),
         files: 1,
@@ -127,8 +132,6 @@ fn changes_to_the_real_registry_and_disk_are_seen() {
         after: 5
     }));
     assert_eq!(changes.len(), 6, "{changes:#?}");
-
-    let r = report::build(&before, &after);
     assert!(
         r.items
             .iter()
@@ -138,15 +141,29 @@ fn changes_to_the_real_registry_and_disk_are_seen() {
 
 #[test]
 fn a_full_photo_covers_the_usual_places() {
-    let snap = take(&Options::default());
-    assert!(snap.reg_roots.iter().any(|r| r == "HKLM\\SOFTWARE"));
-    assert!(snap.reg.contains_key("HKLM\\SOFTWARE\\Microsoft"));
-    assert!(snap.reg.len() > 1000);
+    let path = std::env::temp_dir().join(format!("soplon-completa-{}.snap", std::process::id()));
+    let meta = take(&Options::default(), &path).unwrap();
+    assert!(meta.reg_roots.iter().any(|r| r == "HKLM\\SOFTWARE"));
+    assert!(meta.keys > 1000 && meta.files > 1000);
     assert!(
-        snap.file_roots
+        meta.file_roots
             .iter()
             .any(|r| r.kind == RootKind::ProgramFiles)
     );
-    assert!(snap.files.len() > 1000);
-    assert!(snap.taken.len() == 19);
+    assert_eq!(meta.taken.len(), 19);
+    let photo = Photo::open(&path).unwrap();
+    let (mut keys, mut values, mut files, mut microsoft) = (0u64, 0u64, 0u64, false);
+    photo
+        .each(&mut |r| match r {
+            Rec::Key { path } => {
+                keys += 1;
+                microsoft |= path == "HKLM\\SOFTWARE\\Microsoft";
+            }
+            Rec::Value { .. } => values += 1,
+            _ => files += 1,
+        })
+        .unwrap();
+    fs::remove_file(&path).unwrap();
+    assert_eq!((keys, values, files), (meta.keys, meta.values, meta.files));
+    assert!(microsoft);
 }

@@ -1,13 +1,11 @@
-//! What a photo holds.
+//! What a photo holds, and how it is read.
+//!
+//! A photo is a stream of records (keys with their values, folders, files)
+//! plus a small `Meta` describing it. Nothing requires the whole photo in
+//! memory: it is written and read record by record.
 
+use crate::Error;
 use serde::{Deserialize, Serialize};
-
-/// Values whose data is at most this long are kept whole; longer ones keep
-/// only their length and a hash, enough to tell that they changed.
-pub const INLINE_MAX: usize = 64;
-/// Strings are kept whole up to this length, so a report can show the
-/// command a new service or startup entry runs.
-pub const INLINE_MAX_STRING: usize = 1024;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -16,61 +14,21 @@ pub const REG_DWORD: u32 = 4;
 pub const REG_MULTI_SZ: u32 = 7;
 pub const REG_QWORD: u32 = 11;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Data {
-    Inline(Box<[u8]>),
-    Digest { len: u32, hash: u64 },
-}
+/// Text longer than this is cut when displayed.
+const DISPLAY_MAX: usize = 300;
 
-impl Data {
-    pub fn new(kind: u32, bytes: &[u8]) -> Self {
-        let max = match kind {
-            REG_SZ | REG_EXPAND_SZ | REG_MULTI_SZ => INLINE_MAX_STRING,
-            _ => INLINE_MAX,
-        };
-        if bytes.len() <= max {
-            Data::Inline(bytes.into())
-        } else {
-            Data::Digest {
-                len: bytes.len() as u32,
-                hash: fnv1a(bytes),
-            }
-        }
-    }
-
-    pub fn len(&self) -> usize {
-        match self {
-            Data::Inline(b) => b.len(),
-            Data::Digest { len, .. } => *len as usize,
-        }
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-}
-
-fn fnv1a(bytes: &[u8]) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in bytes {
-        h ^= u64::from(*b);
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    h
-}
-
-/// One registry value.
+/// One registry value, with its data whole.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Value {
     pub kind: u32,
-    pub data: Data,
+    pub data: Box<[u8]>,
 }
 
 impl Value {
     pub fn new(kind: u32, bytes: &[u8]) -> Self {
         Value {
             kind,
-            data: Data::new(kind, bytes),
+            data: bytes.into(),
         }
     }
 
@@ -89,9 +47,7 @@ impl Value {
 
     /// The value as text, when it is a string.
     pub fn as_text(&self) -> Option<String> {
-        let Data::Inline(b) = &self.data else {
-            return None;
-        };
+        let b = &self.data;
         match self.kind {
             REG_SZ | REG_EXPAND_SZ => Some(utf16(b)),
             REG_MULTI_SZ => Some(
@@ -106,9 +62,7 @@ impl Value {
     }
 
     pub fn as_number(&self) -> Option<u64> {
-        let Data::Inline(b) = &self.data else {
-            return None;
-        };
+        let b = &self.data;
         match (self.kind, b.len()) {
             (REG_DWORD, 4) => Some(u64::from(u32::from_le_bytes(b[..4].try_into().ok()?))),
             (REG_QWORD, 8) => Some(u64::from_le_bytes(b[..8].try_into().ok()?)),
@@ -119,19 +73,24 @@ impl Value {
     /// A short human-readable rendering.
     pub fn display(&self) -> String {
         if let Some(t) = self.as_text() {
+            if t.chars().count() > DISPLAY_MAX {
+                let cut: String = t.chars().take(DISPLAY_MAX).collect();
+                return format!("\"{cut}…\"");
+            }
             return format!("\"{t}\"");
         }
         if let Some(n) = self.as_number() {
             return n.to_string();
         }
-        match &self.data {
-            Data::Digest { len, .. } => format!("({len} bytes)"),
-            Data::Inline(b) if b.is_empty() => "(vacío)".into(),
-            Data::Inline(b) => {
-                let hex: Vec<String> = b.iter().take(16).map(|x| format!("{x:02x}")).collect();
-                let more = if b.len() > 16 { " …" } else { "" };
-                format!("{}{more}", hex.join(" "))
-            }
+        let b = &self.data;
+        if b.is_empty() {
+            return "(vacío)".into();
+        }
+        let hex: Vec<String> = b.iter().take(16).map(|x| format!("{x:02x}")).collect();
+        if b.len() > 16 {
+            format!("{} … ({} bytes)", hex.join(" "), b.len())
+        } else {
+            hex.join(" ")
         }
     }
 }
@@ -152,103 +111,6 @@ fn utf16(b: &[u8]) -> String {
         Some(i) => s[..i].to_string(),
         None => s,
     }
-}
-
-/// Entries sorted by name, for compact storage and lookups by binary search.
-/// Two of them are compared by walking both in order.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Sorted<V>(Vec<(Box<str>, V)>);
-
-impl<V> Default for Sorted<V> {
-    fn default() -> Self {
-        Sorted(Vec::new())
-    }
-}
-
-impl<V> Sorted<V> {
-    /// Sorts the entries; of two with the same name the last one is kept.
-    pub fn from_unsorted(mut v: Vec<(Box<str>, V)>) -> Self {
-        v.sort_by(|a, b| a.0.cmp(&b.0));
-        let mut out: Vec<(Box<str>, V)> = Vec::with_capacity(v.len());
-        for e in v {
-            match out.last_mut() {
-                Some(last) if last.0 == e.0 => *last = e,
-                _ => out.push(e),
-            }
-        }
-        Sorted(out)
-    }
-
-    /// Like `from_unsorted` but faster, for entries whose duplicates are
-    /// equal anyway (a folder that two roots both list): any one is kept.
-    pub fn from_unique(mut v: Vec<(Box<str>, V)>) -> Self {
-        v.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        v.dedup_by(|a, b| a.0 == b.0);
-        Sorted(v)
-    }
-
-    pub fn get(&self, name: &str) -> Option<&V> {
-        self.0
-            .binary_search_by(|(k, _)| (**k).cmp(name))
-            .ok()
-            .map(|i| &self.0[i].1)
-    }
-
-    pub fn contains_key(&self, name: &str) -> bool {
-        self.get(name).is_some()
-    }
-
-    /// Adds or replaces one entry, keeping the order.
-    pub fn insert(&mut self, name: impl Into<Box<str>>, value: V) {
-        let name = name.into();
-        match self.0.binary_search_by(|(k, _)| k.cmp(&name)) {
-            Ok(i) => self.0[i].1 = value,
-            Err(i) => self.0.insert(i, (name, value)),
-        }
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = (&str, &V)> {
-        self.0.iter().map(|(k, v)| (&**k, v))
-    }
-
-    pub fn keys(&self) -> impl Iterator<Item = &str> {
-        self.0.iter().map(|(k, _)| &**k)
-    }
-
-    pub fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-}
-
-impl<V> std::ops::Index<&str> for Sorted<V> {
-    type Output = V;
-    fn index(&self, name: &str) -> &V {
-        self.get(name).expect("entry exists")
-    }
-}
-
-impl<K: Into<Box<str>>, V> FromIterator<(K, V)> for Sorted<V> {
-    fn from_iter<I: IntoIterator<Item = (K, V)>>(iter: I) -> Self {
-        Sorted::from_unsorted(iter.into_iter().map(|(k, v)| (k.into(), v)).collect())
-    }
-}
-
-/// The values of one key, by name ("" is the default value).
-pub type Values = Sorted<Value>;
-
-/// One file-system entry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Entry {
-    Dir,
-    /// `modified` is the last-write time as a Windows FILETIME.
-    File {
-        size: u64,
-        modified: u64,
-    },
 }
 
 /// The places in the file system a photo covers.
@@ -275,9 +137,9 @@ pub struct Root {
     pub shallow: bool,
 }
 
-/// A photo of the system at one moment.
+/// What a photo is: when, by whom, what it covers and how much it holds.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct Snapshot {
+pub struct Meta {
     /// Local time it was taken, as "YYYY-MM-DD HH:MM:SS".
     pub taken: String,
     pub admin: bool,
@@ -285,27 +147,221 @@ pub struct Snapshot {
     pub reg_roots: Vec<String>,
     /// Folders it covers that could be read.
     pub file_roots: Vec<Root>,
-    /// Every key under `reg_roots`, with its values.
-    pub reg: Sorted<Values>,
-    /// Every file and folder under `file_roots`, by full path.
-    pub files: Sorted<Entry>,
+    pub keys: u64,
+    pub values: u64,
+    /// Files and folders.
+    pub files: u64,
     /// Keys and folders that could not be opened (usually for lack of rights).
     pub unreadable: u64,
     /// How long it took, in milliseconds.
     pub millis: u64,
 }
 
-impl Snapshot {
-    pub fn values(&self) -> usize {
-        self.reg.iter().map(|(_, v)| v.len()).sum()
-    }
-
-    /// The root kind a path belongs to (the innermost one).
+impl Meta {
+    /// The root a path belongs to (the innermost one).
     pub fn root_of(&self, path: &str) -> Option<&Root> {
         self.file_roots
             .iter()
             .filter(|r| under(path, &r.path))
             .max_by_key(|r| r.path.len())
+    }
+
+    pub fn records(&self) -> u64 {
+        self.keys + self.values + self.files
+    }
+}
+
+/// One record of a photo, borrowed from the reader.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rec<'a> {
+    Key {
+        path: &'a str,
+    },
+    Value {
+        key: &'a str,
+        name: &'a str,
+        kind: u32,
+        data: &'a [u8],
+    },
+    Dir {
+        path: &'a str,
+    },
+    /// `modified` is the last-write time as a Windows FILETIME.
+    File {
+        path: &'a str,
+        size: u64,
+        modified: u64,
+    },
+}
+
+impl Rec<'_> {
+    /// The key or file path the record is about.
+    pub fn path(&self) -> &str {
+        match self {
+            Rec::Key { path } | Rec::Dir { path } | Rec::File { path, .. } => path,
+            Rec::Value { key, .. } => key,
+        }
+    }
+
+    pub fn to_owned(&self) -> OwnedRec {
+        match *self {
+            Rec::Key { path } => OwnedRec::Key { path: path.into() },
+            Rec::Value {
+                key,
+                name,
+                kind,
+                data,
+            } => OwnedRec::Value {
+                key: key.into(),
+                name: name.into(),
+                value: Value::new(kind, data),
+            },
+            Rec::Dir { path } => OwnedRec::Dir { path: path.into() },
+            Rec::File {
+                path,
+                size,
+                modified,
+            } => OwnedRec::File {
+                path: path.into(),
+                size,
+                modified,
+            },
+        }
+    }
+}
+
+/// A record that owns its data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OwnedRec {
+    Key {
+        path: String,
+    },
+    Value {
+        key: String,
+        name: String,
+        value: Value,
+    },
+    Dir {
+        path: String,
+    },
+    File {
+        path: String,
+        size: u64,
+        modified: u64,
+    },
+}
+
+impl OwnedRec {
+    pub fn as_rec(&self) -> Rec<'_> {
+        match self {
+            OwnedRec::Key { path } => Rec::Key { path },
+            OwnedRec::Value { key, name, value } => Rec::Value {
+                key,
+                name,
+                kind: value.kind,
+                data: &value.data,
+            },
+            OwnedRec::Dir { path } => Rec::Dir { path },
+            OwnedRec::File {
+                path,
+                size,
+                modified,
+            } => Rec::File {
+                path,
+                size: *size,
+                modified: *modified,
+            },
+        }
+    }
+
+    pub fn path(&self) -> &str {
+        match self {
+            OwnedRec::Key { path } | OwnedRec::Dir { path } | OwnedRec::File { path, .. } => path,
+            OwnedRec::Value { key, .. } => key,
+        }
+    }
+}
+
+/// Something that can be read as a photo, as many times as needed.
+pub trait Records {
+    fn meta(&self) -> &Meta;
+    /// Calls `f` on every record, values right after their key.
+    fn each(&self, f: &mut dyn FnMut(Rec<'_>)) -> Result<(), Error>;
+}
+
+/// A photo held in memory, for tests and small tools.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MemPhoto {
+    pub meta: Meta,
+    pub recs: Vec<OwnedRec>,
+}
+
+impl MemPhoto {
+    /// Adds a key with its values (replacing any key of that path).
+    pub fn key(&mut self, path: &str, values: &[(&str, Value)]) {
+        self.remove(path, true);
+        self.recs.push(OwnedRec::Key { path: path.into() });
+        self.meta.keys += 1;
+        for (name, value) in values {
+            self.recs.push(OwnedRec::Value {
+                key: path.into(),
+                name: (*name).into(),
+                value: value.clone(),
+            });
+            self.meta.values += 1;
+        }
+    }
+
+    pub fn file(&mut self, path: &str, size: u64) {
+        self.file_at(path, size, 1);
+    }
+
+    pub fn file_at(&mut self, path: &str, size: u64, modified: u64) {
+        self.remove(path, false);
+        self.recs.push(OwnedRec::File {
+            path: path.into(),
+            size,
+            modified,
+        });
+        self.meta.files += 1;
+    }
+
+    pub fn dir(&mut self, path: &str) {
+        self.remove(path, false);
+        self.recs.push(OwnedRec::Dir { path: path.into() });
+        self.meta.files += 1;
+    }
+
+    fn remove(&mut self, path: &str, registry: bool) {
+        self.recs.retain(|r| match r {
+            OwnedRec::Key { path: p } | OwnedRec::Value { key: p, .. } => !(registry && p == path),
+            OwnedRec::Dir { path: p } | OwnedRec::File { path: p, .. } => registry || p != path,
+        });
+        let m = &mut self.meta;
+        m.keys = self
+            .recs
+            .iter()
+            .filter(|r| matches!(r, OwnedRec::Key { .. }))
+            .count() as u64;
+        m.values = self
+            .recs
+            .iter()
+            .filter(|r| matches!(r, OwnedRec::Value { .. }))
+            .count() as u64;
+        m.files = self.recs.len() as u64 - m.keys - m.values;
+    }
+}
+
+impl Records for MemPhoto {
+    fn meta(&self) -> &Meta {
+        &self.meta
+    }
+
+    fn each(&self, f: &mut dyn FnMut(Rec<'_>)) -> Result<(), Error> {
+        for r in &self.recs {
+            f(r.as_rec());
+        }
+        Ok(())
     }
 }
 
@@ -334,17 +390,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn short_data_is_kept_and_long_data_is_hashed() {
-        assert_eq!(
-            Data::new(REG_BINARY, &[1, 2, 3]),
-            Data::Inline(vec![1, 2, 3].into())
-        );
+    fn values_keep_their_data_whole() {
         let long = vec![7u8; 200];
-        let d = Data::new(REG_BINARY, &long);
-        assert!(matches!(d, Data::Digest { len: 200, .. }));
-        assert_ne!(d, Data::new(REG_BINARY, &[8u8; 200]));
-        // Strings get more room, so commands survive.
-        assert!(matches!(Data::new(REG_SZ, &long), Data::Inline(_)));
+        assert_eq!(&*Value::new(REG_BINARY, &long).data, &long[..]);
     }
 
     #[test]
@@ -352,11 +400,18 @@ mod tests {
         assert_eq!(Value::string("C:\\x.exe").display(), "\"C:\\x.exe\"");
         assert_eq!(Value::dword(2).display(), "2");
         assert_eq!(Value::new(REG_BINARY, &[0xab, 0x01]).display(), "ab 01");
+        assert_eq!(
+            Value::new(REG_BINARY, &[0u8; 20]).display(),
+            "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 … (20 bytes)"
+        );
         let multi: Vec<u8> = "a\0b\0\0"
             .encode_utf16()
             .flat_map(u16::to_le_bytes)
             .collect();
         assert_eq!(Value::new(REG_MULTI_SZ, &multi).display(), "\"a; b\"");
+        let long = "x".repeat(400);
+        let shown = Value::string(&long).display();
+        assert!(shown.ends_with("…\"") && shown.chars().count() == 300 + 3);
     }
 
     #[test]
@@ -370,16 +425,16 @@ mod tests {
     }
 
     #[test]
-    fn sorted_finds_inserts_and_keeps_the_last_duplicate() {
-        let mut s: Sorted<u8> = [("b", 1), ("a", 2), ("b", 3)].into_iter().collect();
-        assert_eq!(s.keys().collect::<Vec<_>>(), ["a", "b"]);
-        assert_eq!(s.get("b"), Some(&3));
-        s.insert("ab", 4);
-        s.insert("a", 5);
-        assert_eq!(
-            s.iter().collect::<Vec<_>>(),
-            [("a", &5), ("ab", &4), ("b", &3)]
-        );
-        assert!(!s.contains_key("c"));
+    fn a_memory_photo_replaces_entries_and_counts_them() {
+        let mut p = MemPhoto::default();
+        p.key("HKLM\\A", &[("x", Value::dword(1)), ("y", Value::dword(2))]);
+        p.key("HKLM\\A", &[("x", Value::dword(3))]);
+        p.dir("C:\\D");
+        p.file("C:\\D\\f", 4);
+        p.file("C:\\D\\f", 5);
+        assert_eq!((p.meta.keys, p.meta.values, p.meta.files), (1, 1, 2));
+        let mut seen = Vec::new();
+        p.each(&mut |r| seen.push(r.to_owned())).unwrap();
+        assert_eq!(seen.len(), 4);
     }
 }

@@ -1,12 +1,15 @@
 //! Taking a photo of the running system.
 //!
-//! The registry is read with the raw Win32 calls (one buffer per key, no
-//! per-value allocation beyond what is kept) and every root is walked on its
-//! own thread, so a full photo takes seconds rather than minutes.
+//! The registry is read with the raw Win32 calls and every root is walked by
+//! a pool of threads. Records are encoded as they are read and streamed to
+//! the photo file, so memory stays small whatever the size of the system.
 
-use crate::model::{Entry, Root, RootKind, Snapshot, Sorted, Value, Values, under};
+use crate::Error;
+use crate::model::{Meta, Root, RootKind, under};
 use crate::pool;
+use crate::store::{Encoder, Sink, Writer};
 use std::os::windows::fs::MetadataExt;
+use std::path::Path;
 use std::time::Instant;
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, HANDLE, SYSTEMTIME,
@@ -22,6 +25,7 @@ use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+const ACCESS: u32 = KEY_QUERY_VALUE | KEY_ENUMERATE_SUB_KEYS | KEY_WOW64_64KEY;
 
 /// What a photo covers.
 #[derive(Debug, Clone)]
@@ -85,7 +89,7 @@ impl Default for Options {
 
         let mut exclude = Vec::new();
         if let Some(local) = env("LOCALAPPDATA") {
-            // SoplÃ³n's own photos, and the temp folder installers unpack to.
+            // Soplón's own photos, and the temp folder installers unpack to.
             exclude.push(format!("{local}\\soplon"));
             exclude.push(format!("{local}\\Temp"));
         }
@@ -101,9 +105,9 @@ impl Default for Options {
     }
 }
 
-/// Takes a photo. Places that cannot be read are left out of it (and so out
-/// of any comparison) instead of failing the whole photo.
-pub fn take(opts: &Options) -> Snapshot {
+/// Takes a photo and writes it to `path`. Places that cannot be read are left
+/// out of it (and so out of any comparison) instead of failing the photo.
+pub fn take(opts: &Options, path: &Path) -> Result<Meta, Error> {
     let start = Instant::now();
     let threads = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
@@ -112,65 +116,69 @@ pub fn take(opts: &Options) -> Snapshot {
     // scaling, so it gets two thirds and the folders the rest.
     let reg_threads = (threads * 2 / 3).max(1);
     let file_threads = (threads - reg_threads).max(1);
-    let mut snap = Snapshot {
+    let mut meta = Meta {
         taken: local_time(),
         admin: is_admin(),
-        ..Snapshot::default()
+        ..Meta::default()
     };
 
-    let reg_seeds: Vec<KeyTask> = opts
-        .reg_roots
-        .iter()
-        .filter_map(|r| {
-            let h = open_path(r);
-            if h.is_none() {
-                snap.unreadable += 1;
+    let mut reg_seeds = Vec::new();
+    for r in &opts.reg_roots {
+        match open_path(r) {
+            Some(h) => {
+                reg_seeds.push(KeyTask {
+                    handle: h as usize,
+                    path: r.clone(),
+                });
+                meta.reg_roots.push(r.clone());
             }
-            h.map(|h| KeyTask {
-                handle: h as usize,
-                path: r.clone(),
-            })
-        })
-        .collect();
-    let file_seeds: Vec<String> = opts
-        .file_roots
-        .iter()
-        .filter(|r| {
-            let ok = std::fs::read_dir(&r.path).is_ok();
-            if !ok {
-                snap.unreadable += 1;
-            }
-            ok
-        })
-        .map(|r| r.path.clone())
-        .collect();
+            None => meta.unreadable += 1,
+        }
+    }
+    let mut file_seeds = Vec::new();
+    for r in &opts.file_roots {
+        if std::fs::read_dir(&r.path).is_ok() {
+            file_seeds.push(r.path.clone());
+            meta.file_roots.push(r.clone());
+        } else {
+            meta.unreadable += 1;
+        }
+    }
     let shallow: Vec<&str> = opts
         .file_roots
         .iter()
         .filter(|r| r.shallow)
         .map(|r| r.path.as_str())
         .collect();
+    // A shallow root does not list folders that are roots of their own
+    // (System32 holds Tasks and drivers), so nothing is recorded twice.
+    let roots: Vec<&str> = opts.file_roots.iter().map(|r| r.path.as_str()).collect();
     let exclude = &opts.exclude;
 
+    let writer = Writer::create(path)?;
     let (reg, files) = std::thread::scope(|s| {
         let reg = s.spawn(|| {
-            pool::run(reg_seeds, reg_threads, |task, q, acc: &mut RegAcc| {
-                let h = task.handle as HKEY;
-                let mut path = task.path;
-                // SAFETY: the task owns `h`, an open key, closed right after.
-                unsafe {
-                    walk_key(h, &mut path, acc, exclude, q);
-                    RegCloseKey(h);
-                }
-            })
+            pool::run(
+                reg_seeds,
+                reg_threads,
+                || RegAcc::new(writer.sink()),
+                |task, q, acc| {
+                    let h = task.handle as HKEY;
+                    let mut path = task.path;
+                    // SAFETY: the task owns `h`, an open key, closed right after.
+                    unsafe {
+                        walk_key(h, &mut path, acc, exclude, q);
+                        RegCloseKey(h);
+                    }
+                },
+            )
         });
         let files = s.spawn(|| {
             pool::run(
                 file_seeds,
                 file_threads,
-                |dir, q, acc: &mut (Vec<(Box<str>, Entry)>, u64)| {
-                    walk_dir(dir, &shallow, exclude, &mut acc.0, &mut acc.1, q);
-                },
+                || FileAcc::new(writer.sink()),
+                |dir, q, acc| walk_dir(dir, &shallow, &roots, exclude, acc, q),
             )
         });
         (
@@ -178,39 +186,20 @@ pub fn take(opts: &Options) -> Snapshot {
             files.join().expect("folder walk"),
         )
     });
-
-    let mut keys = Vec::with_capacity(reg.iter().map(|a| a.keys.len()).sum());
     for mut a in reg {
-        keys.append(&mut a.keys);
-        snap.unreadable += a.bad;
+        a.sink.send(a.enc.take());
+        meta.keys += a.keys;
+        meta.values += a.values;
+        meta.unreadable += a.bad;
     }
-    let mut entries = Vec::with_capacity(files.iter().map(|(f, _)| f.len()).sum());
-    for (mut f, bad) in files {
-        entries.append(&mut f);
-        snap.unreadable += bad;
+    for mut a in files {
+        a.sink.send(a.enc.take());
+        meta.files += a.files;
+        meta.unreadable += a.bad;
     }
-    // A folder can be listed twice (System32 lists Tasks, which is a root
-    // of its own); both copies are the same.
-    let (reg, files) = std::thread::scope(|s| {
-        let reg = s.spawn(|| Sorted::from_unique(keys));
-        (reg.join().expect("sort"), Sorted::from_unique(entries))
-    });
-    snap.reg = reg;
-    snap.files = files;
-    snap.reg_roots = opts
-        .reg_roots
-        .iter()
-        .filter(|r| snap.reg.contains_key(r))
-        .cloned()
-        .collect();
-    snap.file_roots = opts
-        .file_roots
-        .iter()
-        .filter(|r| snap.files.contains_key(&r.path))
-        .cloned()
-        .collect();
-    snap.millis = start.elapsed().as_millis() as u64;
-    snap
+    meta.millis = start.elapsed().as_millis() as u64;
+    writer.finish(&meta)?;
+    Ok(meta)
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -221,7 +210,7 @@ fn excluded(path: &str, exclude: &[String]) -> bool {
     exclude.iter().any(|e| under(path, e))
 }
 
-/// Opens "HKLM\..." or "HKCU\..." for reading.
+/// Opens "HKLM\\..." or "HKCU\\..." for reading.
 fn open_path(path: &str) -> Option<HKEY> {
     let (hive, sub) = path.split_once('\\').unwrap_or((path, ""));
     let hive: HKEY = match hive.to_ascii_uppercase().as_str() {
@@ -232,15 +221,7 @@ fn open_path(path: &str) -> Option<HKEY> {
     let mut h: HKEY = std::ptr::null_mut();
     let sub = wide(sub);
     // SAFETY: valid predefined hive, null-terminated name, out pointer.
-    let r = unsafe {
-        RegOpenKeyExW(
-            hive,
-            sub.as_ptr(),
-            0,
-            KEY_QUERY_VALUE | KEY_ENUMERATE_SUB_KEYS | KEY_WOW64_64KEY,
-            &mut h,
-        )
-    };
+    let r = unsafe { RegOpenKeyExW(hive, sub.as_ptr(), 0, ACCESS, &mut h) };
     (r == ERROR_SUCCESS).then_some(h)
 }
 
@@ -250,18 +231,24 @@ struct KeyTask {
     path: String,
 }
 
-/// What one thread gathers from the registry.
+/// One registry thread: its encoder, its counts and its buffers.
 struct RegAcc {
-    keys: Vec<(Box<str>, Values)>,
+    enc: Encoder,
+    sink: Sink,
+    keys: u64,
+    values: u64,
     bad: u64,
     name: Vec<u16>,
     data: Vec<u8>,
 }
 
-impl Default for RegAcc {
-    fn default() -> Self {
+impl RegAcc {
+    fn new(sink: Sink) -> Self {
         RegAcc {
-            keys: Vec::new(),
+            enc: Encoder::default(),
+            sink,
+            keys: 0,
+            values: 0,
             bad: 0,
             // The longest value name the registry allows, plus the null.
             name: vec![0; 16_384],
@@ -308,9 +295,15 @@ unsafe fn walk_key(
         return;
     }
     let name_len = (max_name.max(max_sub) as usize + 1).min(acc.name.len());
-    let mut data_len = (max_data as usize).min(acc.data.len());
+    let mut data_len = max_data as usize;
+    if acc.data.len() < data_len {
+        acc.data.resize(data_len, 0);
+    }
 
-    let mut values = Vec::with_capacity(nvalues as usize);
+    // A key and its values always go in the same batch.
+    acc.sink.flush_if_full(&mut acc.enc);
+    acc.enc.key(path);
+    acc.keys += 1;
     let mut i = 0;
     while i < nvalues {
         let mut nlen = name_len as u32;
@@ -330,7 +323,7 @@ unsafe fn walk_key(
             )
         };
         if r == ERROR_MORE_DATA {
-            // A value grew since the key was queried, or is huge.
+            // A value grew since the key was queried.
             data_len = (dlen as usize).max(data_len * 2).max(256);
             if acc.data.len() < data_len {
                 acc.data.resize(data_len, 0);
@@ -345,13 +338,13 @@ unsafe fn walk_key(
             continue;
         }
         let name = String::from_utf16_lossy(&acc.name[..nlen as usize]);
-        values.push((
-            name.into_boxed_str(),
-            Value::new(kind, &acc.data[..dlen as usize]),
-        ));
+        acc.enc.value(&name, kind, &acc.data[..dlen as usize]);
+        acc.values += 1;
     }
-    acc.keys
-        .push((path.as_str().into(), Sorted::from_unsorted(values)));
+    // Huge values are rare; do not keep their buffer for every later key.
+    if acc.data.len() > 1 << 20 {
+        acc.data = vec![0; 4 << 10];
+    }
 
     let mut i = 0;
     loop {
@@ -380,27 +373,18 @@ unsafe fn walk_key(
             acc.name[nlen as usize] = 0;
             let mut c: HKEY = std::ptr::null_mut();
             // SAFETY: `h` is open, the name is null-terminated.
-            if unsafe {
-                RegOpenKeyExW(
-                    h,
-                    acc.name.as_ptr(),
-                    0,
-                    KEY_QUERY_VALUE | KEY_ENUMERATE_SUB_KEYS | KEY_WOW64_64KEY,
-                    &mut c,
-                )
-            } == ERROR_SUCCESS
-            {
+            if unsafe { RegOpenKeyExW(h, acc.name.as_ptr(), 0, ACCESS, &mut c) } == ERROR_SUCCESS {
                 let task = KeyTask {
                     handle: c as usize,
                     path: path.clone(),
                 };
                 if let Err(task) = q.offer(task) {
+                    drop(task);
                     // SAFETY: `c` was just opened and is closed below.
                     unsafe {
                         walk_key(c, path, acc, exclude, q);
                         RegCloseKey(c);
                     }
-                    drop(task);
                 }
             } else {
                 acc.bad += 1;
@@ -410,25 +394,46 @@ unsafe fn walk_key(
     }
 }
 
+/// One folder thread.
+struct FileAcc {
+    enc: Encoder,
+    sink: Sink,
+    files: u64,
+    bad: u64,
+}
+
+impl FileAcc {
+    fn new(sink: Sink) -> Self {
+        FileAcc {
+            enc: Encoder::default(),
+            sink,
+            files: 0,
+            bad: 0,
+        }
+    }
+}
+
 fn walk_dir(
     dir: String,
     shallow: &[&str],
+    roots: &[&str],
     exclude: &[String],
-    out: &mut Vec<(Box<str>, Entry)>,
-    bad: &mut u64,
+    acc: &mut FileAcc,
     q: &pool::Queue<String>,
 ) {
     let mut stack = vec![dir];
     while let Some(dir) = stack.pop() {
         let Ok(rd) = std::fs::read_dir(&dir) else {
-            *bad += 1;
+            acc.bad += 1;
             continue;
         };
-        out.push((dir.as_str().into(), Entry::Dir));
+        acc.sink.flush_if_full(&mut acc.enc);
+        acc.enc.dir(&dir);
+        acc.files += 1;
         let descend = !shallow.iter().any(|s| s.eq_ignore_ascii_case(&dir));
         for e in rd.flatten() {
             let Ok(meta) = e.metadata() else {
-                *bad += 1;
+                acc.bad += 1;
                 continue;
             };
             let path = e.path();
@@ -441,23 +446,21 @@ fn walk_dir(
                     if let Err(d) = q.offer(p.to_string()) {
                         stack.push(d);
                     }
-                } else {
-                    out.push((p.into(), Entry::Dir));
+                } else if !roots.iter().any(|r| r.eq_ignore_ascii_case(p)) {
+                    acc.enc.dir(p);
+                    acc.files += 1;
                 }
             } else {
-                out.push((
-                    p.into(),
-                    Entry::File {
-                        size: meta.file_size(),
-                        modified: meta.last_write_time(),
-                    },
-                ));
+                acc.enc.file(p, meta.file_size(), meta.last_write_time());
+                acc.files += 1;
             }
         }
     }
 }
 
-fn local_time() -> String {
+/// The local time, as "YYYY-MM-DD HH:MM:SS".
+pub fn local_time() -> String {
+    // SAFETY: SYSTEMTIME is plain data; all zeroes is valid.
     let mut t: SYSTEMTIME = unsafe { std::mem::zeroed() };
     // SAFETY: out pointer to a local.
     unsafe { GetLocalTime(&mut t) };
