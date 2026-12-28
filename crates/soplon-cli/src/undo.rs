@@ -28,41 +28,28 @@ fn confirm(question: &str) -> Result<bool, String> {
 pub fn deshacer(args: &[String], filter: &Filter) -> Result<(), String> {
     let mut args = args.to_vec();
     let (yes, simulate) = options(&mut args);
-    let Some(first) = args.first() else {
+    let incluir = crate::take_flag(&mut args, "--incluir-cambios");
+    let [first, second] = args.as_slice() else {
         return Err(
-            "falta la foto de antes. Uso: soplon deshacer <antes> [<después>] [--simular] [--si]"
+            "hacen falta las dos fotos, la de antes y la de después. Uso: soplon deshacer <antes> <después> [--incluir-cambios] [--simular] [--si]"
                 .into(),
         );
     };
     let before = Photo::open(&crate::resolve(first)?).map_err(|e| e.to_string())?;
-    // Without a photo after, the system now is the photo after.
-    let mut temp: Option<PathBuf> = None;
-    let after = match args.get(1) {
-        Some(second) => Photo::open(&crate::resolve(second)?).map_err(|e| e.to_string())?,
-        None => {
-            crate::warn_admin();
-            let tmp =
-                std::env::temp_dir().join(format!("soplon-deshacer-{}.snap", std::process::id()));
-            crate::shoot(&tmp)?;
-            temp = Some(tmp.clone());
-            Photo::open(&tmp).map_err(|e| e.to_string())?
-        }
-    };
-    let result = plan_and_run(&before, &after, filter, yes, simulate);
-    if let Some(t) = temp {
-        let _ = std::fs::remove_file(t);
-    }
-    result
+    let after = Photo::open(&crate::resolve(second)?).map_err(|e| e.to_string())?;
+    plan_and_run(&before, &after, filter, incluir, yes, simulate)
 }
 
 fn plan_and_run(
     before: &Photo,
     after: &Photo,
     filter: &Filter,
+    incluir: bool,
     yes: bool,
     simulate: bool,
 ) -> Result<(), String> {
-    let plan = undo::plan_with(before, after, filter).map_err(|e| e.to_string())?;
+    let plan =
+        undo::plan_with_options(before, after, filter, incluir).map_err(|e| e.to_string())?;
     show_plan(&plan);
     if plan.steps.is_empty() {
         println!("\nNo hay nada que deshacer.");

@@ -20,7 +20,7 @@ Uso:
   soplon fotos                           Lista las fotos guardadas
   soplon compara <antes> [<después>]     Compara dos fotos (sin <después>, con el sistema ahora)
   soplon borra <foto>… | --todas         Borra fotos guardadas
-  soplon deshacer <antes> [<después>]    Deshace lo que cambió (enseña el plan y pide confirmación)
+  soplon deshacer <antes> <después>      Deshace lo que instaló el programa entre las dos fotos
   soplon restaura <papelera>|ultima      Vuelve a dejar lo que se deshizo (--excluir <texto>)
   soplon papeleras                       Lista las copias de seguridad de cada deshacer
 
@@ -36,6 +36,8 @@ Reglas de ruido propias: %LOCALAPPDATA%\\soplon\\ruido.txt (una por línea:
 Opciones de deshacer y restaura:
   --simular  Solo enseña lo que haría
   --si       No pregunta (para scripts)
+  --incluir-cambios  (deshacer) Devuelve también valores cambiados o borrados en
+                     claves que ya existían, y recrea claves borradas
   --excluir <texto>  (restaura) Deja fuera lo que contenga ese texto; se puede repetir
 
 Restaura solo devuelve lo que sigue como lo dejó el deshacer: lo que cambió
