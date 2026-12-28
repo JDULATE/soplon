@@ -49,6 +49,7 @@ fn state() -> Shared {
 
 fn main() -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
+    ui.set_version(env!("CARGO_PKG_VERSION").into());
     let st: Shared = Rc::new(RefCell::new(State::default()));
     STATE.with(|s| *s.borrow_mut() = Some(st.clone()));
 

@@ -190,6 +190,7 @@ pub fn run(ui: &AppWindow, dir: PathBuf) {
             ui.invoke_toggle(2);
         }),
         ("fotos", |ui| ui.set_page(1)),
+        ("acerca", |ui| ui.set_page(2)),
     ];
     step(w, dir, steps, 0);
 }
