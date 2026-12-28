@@ -5,6 +5,7 @@
 #[cfg(windows)]
 pub mod collect;
 pub mod diff;
+pub mod html;
 pub mod model;
 #[cfg(windows)]
 mod pool;
