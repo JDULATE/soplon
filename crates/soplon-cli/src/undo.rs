@@ -28,41 +28,28 @@ fn confirm(question: &str) -> Result<bool, String> {
 pub fn deshacer(args: &[String], filter: &Filter) -> Result<(), String> {
     let mut args = args.to_vec();
     let (yes, simulate) = options(&mut args);
-    let Some(first) = args.first() else {
+    let incluir = crate::take_flag(&mut args, "--incluir-cambios");
+    let [first, second] = args.as_slice() else {
         return Err(
-            "falta la foto de antes. Uso: soplon deshacer <antes> [<después>] [--simular] [--si]"
+            "hacen falta las dos fotos, la de antes y la de después. Uso: soplon deshacer <antes> <después> [--incluir-cambios] [--simular] [--si]"
                 .into(),
         );
     };
     let before = Photo::open(&crate::resolve(first)?).map_err(|e| e.to_string())?;
-    // Without a photo after, the system now is the photo after.
-    let mut temp: Option<PathBuf> = None;
-    let after = match args.get(1) {
-        Some(second) => Photo::open(&crate::resolve(second)?).map_err(|e| e.to_string())?,
-        None => {
-            crate::warn_admin();
-            let tmp =
-                std::env::temp_dir().join(format!("soplon-deshacer-{}.snap", std::process::id()));
-            crate::shoot(&tmp)?;
-            temp = Some(tmp.clone());
-            Photo::open(&tmp).map_err(|e| e.to_string())?
-        }
-    };
-    let result = plan_and_run(&before, &after, filter, yes, simulate);
-    if let Some(t) = temp {
-        let _ = std::fs::remove_file(t);
-    }
-    result
+    let after = Photo::open(&crate::resolve(second)?).map_err(|e| e.to_string())?;
+    plan_and_run(&before, &after, filter, incluir, yes, simulate)
 }
 
 fn plan_and_run(
     before: &Photo,
     after: &Photo,
     filter: &Filter,
+    incluir: bool,
     yes: bool,
     simulate: bool,
 ) -> Result<(), String> {
-    let plan = undo::plan_with(before, after, filter).map_err(|e| e.to_string())?;
+    let plan =
+        undo::plan_with_options(before, after, filter, incluir).map_err(|e| e.to_string())?;
     show_plan(&plan);
     if plan.steps.is_empty() {
         println!("\nNo hay nada que deshacer.");
@@ -166,11 +153,25 @@ fn find(arg: &str) -> Result<PathBuf, String> {
         })
 }
 
+/// Takes every `--excluir <texto>` out of `args`.
+fn take_excluir(args: &mut Vec<String>) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    while let Some(i) = args.iter().position(|a| a == "--excluir") {
+        args.remove(i);
+        if i >= args.len() {
+            return Err("--excluir necesita un texto".into());
+        }
+        out.push(args.remove(i));
+    }
+    Ok(out)
+}
+
 pub fn restaura(args: &[String]) -> Result<(), String> {
     let mut args = args.to_vec();
     let (yes, simulate) = options(&mut args);
+    let exclude = take_excluir(&mut args)?;
     let Some(arg) = args.first() else {
-        return Err("di qué papelera restaurar (o «ultima»). Uso: soplon restaura <papelera> [--simular] [--si]".into());
+        return Err("di qué papelera restaurar (o «ultima»). Uso: soplon restaura <papelera> [--excluir <texto>]… [--simular] [--si]".into());
     };
     let pap = find(arg)?;
     let j = Journal::load(&pap).map_err(|e| e.to_string())?;
@@ -182,11 +183,32 @@ pub fn restaura(args: &[String]) -> Result<(), String> {
         "\nSoplón · volver a dejar lo que se deshizo el {}",
         j.created
     );
-    println!("\nSE HARÁ ({})", j.done.len());
-    for d in j.done.iter().rev() {
+    let low: Vec<String> = exclude.iter().map(|e| e.to_lowercase()).collect();
+    let excluded = |what: &str| {
+        let w = what.to_lowercase();
+        low.iter().any(|e| w.contains(e))
+    };
+    let pending: Vec<_> = j.done.iter().rev().filter(|d| !d.restored).collect();
+    let already = j.done.len() - pending.len();
+    let (out, todo): (Vec<&undo::Done>, Vec<&undo::Done>) =
+        pending.into_iter().partition(|d| excluded(&d.what));
+    if already > 0 {
+        println!("\nYa restaurado antes: {already}");
+    }
+    println!(
+        "\nSE HARÁ ({}), si cada cosa sigue como la dejó el deshacer",
+        todo.len()
+    );
+    for d in &todo {
         println!("  • Revertir: {}", d.what);
     }
-    if simulate || j.done.is_empty() {
+    if !out.is_empty() {
+        println!("\nNO SE TOCARÁ ({}), excluido con --excluir", out.len());
+        for d in &out {
+            println!("  • {}", d.what);
+        }
+    }
+    if simulate || todo.is_empty() {
         println!("\nNo se ha cambiado nada.");
         return Ok(());
     }
@@ -194,19 +216,24 @@ pub fn restaura(args: &[String]) -> Result<(), String> {
         println!("No se ha cambiado nada.");
         return Ok(());
     }
-    restore(&pap)
+    restore(&pap, &exclude)
 }
 
 #[cfg(windows)]
-fn restore(pap: &std::path::Path) -> Result<(), String> {
+fn restore(pap: &std::path::Path, exclude: &[String]) -> Result<(), String> {
     let mut sys = undo::win::WinSystem::new();
-    let out = undo::restore(pap, &mut sys).map_err(|e| e.to_string())?;
+    let out = undo::restore_with(pap, &mut sys, exclude).map_err(|e| e.to_string())?;
     show_outcome(&out);
+    if !out.skipped.is_empty() || !out.failed.is_empty() {
+        println!(
+            "\nLo que quedó sin restaurar sigue en la papelera: vuelve a ejecutar «soplon restaura» para intentarlo otra vez."
+        );
+    }
     Ok(())
 }
 
 #[cfg(not(windows))]
-fn restore(_: &std::path::Path) -> Result<(), String> {
+fn restore(_: &std::path::Path, _: &[String]) -> Result<(), String> {
     Err("solo funciona en Windows".into())
 }
 

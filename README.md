@@ -67,25 +67,33 @@ administrador** para que Soplón vea también las tareas programadas.
 ## Deshacer
 
 ```text
-soplon deshacer <antes> [<después>] [--simular] [--si]
+soplon deshacer <antes> <después> [--incluir-cambios] [--simular] [--si]
+soplon restaura <papelera>|ultima [--excluir <texto>]… [--simular] [--si]
 ```
 
-Sin `<después>`, compara con el sistema tal como está ahora. Antes de tocar
-nada, Soplón enseña el plan en tres listas: lo que hará, lo que no tocará y
-por qué, y lo que no se puede deshacer. Solo sigue si escribes «si».
+Hacen falta las dos fotos, la de antes y la de después de instalar: nunca
+se compara con el sistema en vivo, porque Windows y las apps abiertas cambian
+cosas por su cuenta a cada minuto. Antes de tocar nada, Soplón enseña el plan
+en tres listas: lo que hará, lo que no tocará y por qué, y lo que no se puede
+deshacer. Solo sigue si escribes «si».
 
-- **Se deshace:** claves y valores nuevos del registro, y los valores
-  cambiados o borrados, que vuelven a su dato exacto de la foto. También los
-  servicios y drivers nuevos (se detienen y se borran con el Administrador de
-  servicios), las tareas programadas (`schtasks`), las reglas del firewall
-  (`netsh`, solo si ninguna otra regla comparte su nombre), las entradas de
-  arranque y los archivos y carpetas nuevos.
+- **Se deshace:** lo que el programa añadió (claves nuevas del registro,
+  archivos y carpetas nuevos) y lo que cambió en sus categorías protegidas:
+  servicios y drivers que creó (se detienen y se borran con el Administrador
+  de servicios), tareas programadas (`schtasks`), reglas del firewall
+  (`netsh`, solo si ninguna otra regla comparte su nombre; si el firewall no
+  la ha cargado, se borra del registro), entradas de arranque (Run, RunOnce,
+  StartupApproved), programas instalados (Uninstall, App Paths) y Program
+  Files.
+- **Solo con `--incluir-cambios`:** los valores nuevos, cambiados o borrados
+  en claves que ya existían antes, y las claves que existían y se borraron.
+  Ahí es donde más se cuela lo que cambia Windows por su cuenta.
 - **Se comprueba cada paso** contra el sistema actual. Si algo cambió desde
   la foto, no se toca.
 - **No se toca:** la base de datos de Windows Installer, el Programador de
-  tareas por dentro, el ruido de Windows (UserAssist, listas MRU…), las
-  cachés de otras aplicaciones, los servicios que ya existían y la carpeta de
-  Windows, salvo los drivers que registró el propio programa.
+  tareas por dentro, el ruido (UserAssist, listas MRU, cachés de cuentas…),
+  las cachés de otras aplicaciones, los servicios que ya existían y la
+  carpeta de Windows, salvo los drivers que registró el propio programa.
 - **No se puede deshacer:** los archivos que el programa modificó o borró,
   porque las fotos no guardan su contenido.
 
@@ -95,9 +103,17 @@ primero y deshacer luego lo que deje.
 Antes de cada paso queda una copia en `%LOCALAPPDATA%\soplon\papelera\<fecha>`.
 Los archivos se mueven allí en vez de borrarse, y hay un `diario.json` y un
 `registro.reg` con todo lo que se borró o sobrescribió del registro.
-`soplon restaura <papelera>` lo vuelve a dejar todo como estaba. Las reglas
-del firewall se restauran en el registro y se aplican al reiniciar el
+
+`soplon restaura <papelera>` vuelve a dejar lo que se deshizo, pero solo lo
+que sigue tal como lo dejó el deshacer: si Windows u otro programa volvió a
+escribir ahí, no se toca («cambió desde el deshacer»). `--excluir <texto>`
+deja fuera los pasos cuya descripción o ruta lo contiene (se puede repetir).
+Cada paso restaurado queda apuntado, así que volver a ejecutarlo hace solo lo
+que faltó. Las claves que cuelgan de una clave volátil (de las que Windows
+solo guarda en memoria hasta reiniciar) se recrean también volátiles. Las
+reglas del firewall se restauran en el registro y se aplican al reiniciar el
 servicio del firewall o el equipo.
+
 ## Ruido
 
 Mientras instalas algo, Windows y las apps abiertas también cambian cosas:

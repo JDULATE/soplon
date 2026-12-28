@@ -148,7 +148,21 @@ ruido HKCU\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization
 ruido HKCU\Software\Microsoft\Windows NT\CurrentVersion\TaskManager
 ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced @ TaskbarStateLastRun
 ruido HKCU\Software\Microsoft\IdentityCRL
-ruido HKLM\SOFTWARE\Microsoft\IdentityCRL\ClockData
+ruido HKLM\SOFTWARE\Microsoft\IdentityCRL
+# Cuentas de Microsoft y Entra ID: cachés de tokens y de inicio de sesión.
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\AAD\Storage
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AAD\Storage
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\TokenBroker
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\TokenBroker
+ruido HKCU\Software\Microsoft\TokenBroker
+# Contenido destacado de Windows y copia de la lista de apps en la nube.
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\IrisService
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\AppListBackup
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppListBackup
+# Contadores de uso de los perfiles y latido de Seguridad de Windows.
+ruido HKLM\SOFTWARE\Microsoft\Windows*\CurrentVersion\ProfileService\References
+ruido HKLM\SOFTWARE\Microsoft\Windows Security Health
+ruido HKCU\Software\Microsoft\Windows\Windows Error Reporting
 ruido HKCU\Software\Microsoft\Windows\CurrentVersion\ApplicationFrame
 ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartPage*
 ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\ShellState*
@@ -304,6 +318,12 @@ ruido HKLM\SOFTWARE\**\EdgeUpdate\ClientState\** @ lastrun
 ruido HKLM\SOFTWARE\**\Google\Update\ClientState\** @ lastrun
 ruido HKCU\Software\Microsoft\EdgeUpdate\ClientState\** @ *ping*
 ruido HKCU\Software\Microsoft\EdgeUpdate\ClientState\** @ ExperimentLabels
+# Actualizadores al estilo de Google Update (Google, Edge, Brave…): sus
+# estadísticas de uso y la hora de su última ejecución.
+ruido HKLM\SOFTWARE\**\*Update\UsageStats
+ruido HKCU\Software\**\*Update\UsageStats
+ruido HKLM\SOFTWARE\**\*Update @ LastStartedAU
+ruido HKCU\Software\**\*Update @ LastStartedAU
 ruido %LOCALAPPDATA%\Microsoft\Credentials
 # Firefox
 ruido %LOCALAPPDATA%\Mozilla\Firefox\Profiles\*\cache2

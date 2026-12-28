@@ -160,7 +160,13 @@ fn descr(p: &Plan) -> Vec<String> {
 
 #[test]
 fn an_installer_footprint_becomes_a_safe_plan() {
-    let p = plan(&base(), &installed()).unwrap();
+    let p = plan_with_options(
+        &base(),
+        &installed(),
+        &crate::filter::Filter::builtin(),
+        true,
+    )
+    .unwrap();
     assert_eq!(
         descr(&p),
         vec![
@@ -258,7 +264,7 @@ fn scratch(name: &str) -> PathBuf {
 #[test]
 fn registry_steps_run_and_restore_exactly() {
     let (before, after) = (base(), installed());
-    let mut p = plan(&before, &after).unwrap();
+    let mut p = full(&before, &after).unwrap();
     p.steps
         .retain(|s| !matches!(s, Step::Quarantine { .. } | Step::DeleteTask { .. }));
     let mut sys = system_like(&after);
@@ -304,7 +310,7 @@ fn registry_steps_run_and_restore_exactly() {
 
 #[test]
 fn steps_whose_target_changed_since_the_photo_are_skipped() {
-    let p = plan(&base(), &installed()).unwrap();
+    let p = full(&base(), &installed()).unwrap();
     let mut sys = system_like(&installed());
     sys.set_value(RUN, "Foo", &Value::string("otra cosa"))
         .unwrap();
@@ -333,7 +339,7 @@ fn steps_whose_target_changed_since_the_photo_are_skipped() {
 
 #[test]
 fn without_admin_only_user_changes_are_undone() {
-    let p = plan(&base(), &installed()).unwrap();
+    let p = full(&base(), &installed()).unwrap();
     let mut sys = system_like(&installed());
     sys.admin = false;
     let mut only = p.clone();
@@ -417,7 +423,8 @@ fn a_restore_never_overwrites_a_file_that_came_back() {
     execute(&plan, &mut sys, &pap, "x").unwrap();
     fs::write(&f, "nuevo").unwrap();
     let back = restore(&pap, &mut sys).unwrap();
-    assert_eq!(back.failed.len(), 1);
+    assert!(back.done.is_empty() && back.failed.is_empty());
+    assert_eq!(back.skipped[0].why, "cambió desde el deshacer; no se toca");
     assert_eq!(fs::read_to_string(&f).unwrap(), "nuevo");
     fs::remove_dir_all(&work).unwrap();
 }
@@ -508,4 +515,215 @@ fn noise_is_never_undone_even_when_it_is_a_new_key() {
             .iter()
             .any(|s| format!("{s:?}").contains("Deployment"))
     );
+}
+
+/// Registry-only steps of the installer footprint, done on a system that
+/// looks like the photo after.
+fn undone(name: &str) -> (MemSystem, PathBuf, Plan) {
+    let (before, after) = (base(), installed());
+    let mut p = full(&before, &after).unwrap();
+    p.steps
+        .retain(|s| !matches!(s, Step::Quarantine { .. } | Step::DeleteTask { .. }));
+    let mut sys = system_like(&after);
+    let pap = scratch(name).join("papelera");
+    let out = execute(&p, &mut sys, &pap, "x").unwrap();
+    assert!(out.failed.is_empty() && out.skipped.is_empty(), "{out:#?}");
+    (sys, pap, p)
+}
+
+#[test]
+fn a_restore_leaves_alone_what_changed_after_the_undo() {
+    let (mut sys, pap, _) = undone("left-alone");
+    // After the undo, Windows writes the Run value again and edits Config.
+    sys.set_value(RUN, "Foo", &Value::string("C:\\Otro\\tray.exe"))
+        .unwrap();
+    sys.set_value("HKCU\\Software\\Config", "modo", &Value::dword(5))
+        .unwrap();
+    // …and recreates the Uninstall key the undo deleted.
+    sys.set_value(&format!("{UNINSTALL}\\Foo"), "X", &Value::dword(1))
+        .unwrap();
+    let back = restore(&pap, &mut sys).unwrap();
+    let skipped: Vec<&str> = back.skipped.iter().map(|s| s.what.as_str()).collect();
+    assert_eq!(skipped.len(), 3, "{back:#?}");
+    assert!(skipped.iter().any(|s| s.contains("Run → Foo")));
+    assert!(skipped.iter().any(|s| s.contains("Config → modo")));
+    assert!(skipped.iter().any(|s| s.contains("Uninstall\\Foo")));
+    assert!(
+        back.skipped
+            .iter()
+            .all(|s| s.why == "cambió desde el deshacer; no se toca")
+    );
+    assert!(back.failed.is_empty());
+    // What changed is untouched; the rest came back.
+    assert_eq!(
+        sys.value(RUN, "Foo").unwrap(),
+        Some(Value::string("C:\\Otro\\tray.exe"))
+    );
+    assert_eq!(
+        sys.value("HKCU\\Software\\Config", "modo").unwrap(),
+        Some(Value::dword(5))
+    );
+    assert_eq!(
+        sys.value(&format!("{UNINSTALL}\\Foo"), "DisplayName")
+            .unwrap(),
+        None
+    );
+    assert!(sys.services.contains("FooSvc"));
+    // The journal is not finished: what was skipped can still be restored.
+    let j = Journal::load(&pap).unwrap();
+    assert!(!j.restored);
+    assert_eq!(j.done.iter().filter(|d| !d.restored).count(), 3);
+    fs::remove_dir_all(pap.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_second_restore_does_only_what_is_left_and_excluir_leaves_steps_out() {
+    let (mut sys, pap, p) = undone("again");
+    let first = restore_with(&pap, &mut sys, &["run → foo".into(), "SERVICIO".into()]).unwrap();
+    assert_eq!(first.skipped.len(), 3, "{first:#?}");
+    assert!(
+        first
+            .skipped
+            .iter()
+            .all(|s| s.why == "excluido con --excluir")
+    );
+    assert_eq!(first.done.len(), p.steps.len() - 3);
+    assert_eq!(sys.value(RUN, "Foo").unwrap(), None);
+    assert!(!Journal::load(&pap).unwrap().restored);
+
+    let second = restore(&pap, &mut sys).unwrap();
+    assert_eq!(second.done.len(), 3, "{second:#?}");
+    assert!(second.skipped.is_empty() && second.failed.is_empty());
+    assert_eq!(
+        sys.value(RUN, "Foo").unwrap(),
+        Some(Value::string("C:\\Foo\\tray.exe"))
+    );
+    assert!(Journal::load(&pap).unwrap().restored);
+    assert_eq!(
+        restore(&pap, &mut sys).unwrap().skipped[0].why,
+        "ya se restauró"
+    );
+    fs::remove_dir_all(pap.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn old_journals_work_out_what_the_undo_left() {
+    let (mut sys, pap, _) = undone("old");
+    // A journal written before `left` existed.
+    let mut j = Journal::load(&pap).unwrap();
+    for d in &mut j.done {
+        d.left = None;
+    }
+    let text = serde_json::to_string(&j).unwrap();
+    assert!(!text.contains("\"left\""));
+    fs::write(pap.join(JOURNAL), text.replace(",\"restored\":false", "")).unwrap();
+    let j = Journal::load(&pap).unwrap();
+    assert!(j.done.iter().all(|d| d.left().is_some()), "{j:#?}");
+    let modo = j
+        .done
+        .iter()
+        .find(|d| d.what.contains("Config → modo"))
+        .unwrap();
+    assert_eq!(
+        modo.left(),
+        Some(Left::ValueShown {
+            key: "HKCU\\Software\\Config".into(),
+            name: "modo".into(),
+            shown: "1".into()
+        })
+    );
+    sys.set_value("HKCU\\Software\\Config", "modo", &Value::dword(9))
+        .unwrap();
+    let back = restore(&pap, &mut sys).unwrap();
+    assert_eq!(back.skipped.len(), 1, "{back:#?}");
+    assert!(back.skipped[0].what.contains("Config → modo"));
+    assert_eq!(
+        sys.value(RUN, "Foo").unwrap(),
+        Some(Value::string("C:\\Foo\\tray.exe"))
+    );
+    fs::remove_dir_all(pap.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_rule_netsh_cannot_see_is_deleted_from_the_registry() {
+    let (before, after) = (base(), installed());
+    let mut p = plan(&before, &after).unwrap();
+    p.steps
+        .retain(|s| matches!(s, Step::DeleteFirewallRule { .. }));
+    assert_eq!(p.steps.len(), 1);
+    let mut sys = system_like(&after);
+    sys.netsh_fails = true;
+    let pap = scratch("netsh");
+    let out = execute(&p, &mut sys, &pap, "x").unwrap();
+    assert_eq!(out.done.len(), 1, "{out:#?}");
+    let rules = sys.values(FW).unwrap().unwrap();
+    assert!(!rules.iter().any(|(n, _)| n == "{R1}" || n == "{R2}"));
+    assert!(rules.iter().any(|(n, _)| n == "{OLD}"));
+    // Restored, it is a registry value again, and can be deleted again.
+    restore(&pap, &mut sys).unwrap();
+    assert!(sys.value(FW, "{R1}").unwrap().is_some());
+    let again = execute(&p, &mut sys, &pap.join("otra"), "x").unwrap();
+    assert_eq!(again.done.len(), 1, "{again:#?}");
+    assert!(sys.value(FW, "{R1}").unwrap().is_none());
+    fs::remove_dir_all(&pap).unwrap();
+}
+
+#[test]
+fn by_default_only_what_the_program_added_is_undone() {
+    let p = plan(&base(), &installed()).unwrap();
+    let all = descr(&p);
+    assert!(
+        all.iter()
+            .all(|d| !d.contains("Config") && !d.contains("Vieja")),
+        "{all:#?}"
+    );
+    // Startup entries, installed programs, services, tasks and the
+    // firewall are still undone.
+    assert!(all.iter().any(|d| d.ends_with("Run → Foo")));
+    assert!(all.iter().any(|d| d.contains("Uninstall\\Foo")));
+    assert!(all.iter().any(|d| d.contains("servicio FooSvc")));
+    assert!(all.iter().any(|d| d.contains("regla")));
+    assert_eq!(all.len(), 10, "{all:#?}");
+    let why = |what: &str| {
+        p.skipped
+            .iter()
+            .find(|s| s.what.contains(what))
+            .map(|s| s.why.clone())
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        why("Config → modo"),
+        "cambio en una clave que ya existía; usa --incluir-cambios"
+    );
+    assert_eq!(
+        why("Config → borrado"),
+        "cambio en una clave que ya existía; usa --incluir-cambios"
+    );
+    assert!(why("Clave borrada HKCU\\Software\\Vieja").contains("--incluir-cambios"));
+}
+
+#[test]
+fn startup_and_uninstall_keys_are_protected_but_lookalikes_are_not() {
+    for k in [
+        "hkcu\\software\\microsoft\\windows\\currentversion\\run",
+        "hklm\\software\\microsoft\\windows\\currentversion\\runonce",
+        "hklm\\software\\wow6432node\\microsoft\\windows\\currentversion\\run",
+        "hklm\\software\\microsoft\\windows\\currentversion\\uninstall\\foo",
+        "hkcu\\software\\microsoft\\windows\\currentversion\\explorer\\startupapproved\\run",
+        "hklm\\software\\microsoft\\windows\\currentversion\\app paths\\foo.exe",
+    ] {
+        assert!(protected_key(k), "{k}");
+    }
+    for k in [
+        "hkcu\\software\\microsoft\\windows\\currentversion\\runtimebroker",
+        "hkcu\\software\\config",
+        "hklm\\software\\microsoft\\windows\\currentversion\\uninstall",
+    ] {
+        assert!(!protected_key(k), "{k}");
+    }
+}
+
+/// The plan with `--incluir-cambios`.
+fn full(before: &MemPhoto, after: &MemPhoto) -> Result<Plan, crate::Error> {
+    plan_with_options(before, after, &crate::filter::Filter::builtin(), true)
 }

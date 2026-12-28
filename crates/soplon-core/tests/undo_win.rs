@@ -68,7 +68,20 @@ fn undo_and_restore_on_a_scratch_key_and_folder() {
     fs::write(dir.join("queda.txt"), "12").unwrap();
     let after = photo(&opts, &work.join("despues.snap"));
 
-    let plan = undo::plan(&before, &after).unwrap();
+    // By default the changes in the key that already existed are left
+    // alone: only what the program added is undone.
+    let cautious = undo::plan(&before, &after).unwrap();
+    assert_eq!(cautious.steps.len(), 3, "{cautious:#?}");
+    assert_eq!(cautious.skipped.len(), 4, "{cautious:#?}");
+    assert!(
+        cautious
+            .skipped
+            .iter()
+            .all(|s| s.why.contains("--incluir-cambios"))
+    );
+
+    let filter = soplon_core::filter::Filter::builtin();
+    let plan = undo::plan_with_options(&before, &after, &filter, true).unwrap();
     assert_eq!(plan.lost.len(), 1, "{plan:#?}");
     assert!(plan.skipped.is_empty(), "{plan:#?}");
     assert_eq!(plan.steps.len(), 8, "{plan:#?}");
@@ -106,4 +119,42 @@ fn undo_and_restore_on_a_scratch_key_and_folder() {
 
     sys.delete_tree(&key).unwrap();
     fs::remove_dir_all(&work).unwrap();
+}
+
+#[test]
+fn keys_under_a_volatile_key_are_recreated_volatile() {
+    use windows_sys::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, KEY_ALL_ACCESS, REG_OPTION_VOLATILE, RegCloseKey, RegCreateKeyExW,
+    };
+    let id = std::process::id();
+    let sub = format!("Software\\SoplonVolatil-{id}");
+    let wide: Vec<u16> = sub.encode_utf16().chain([0]).collect();
+    let mut h: HKEY = std::ptr::null_mut();
+    // SAFETY: valid hive, null-terminated name, out pointer.
+    let r = unsafe {
+        RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            wide.as_ptr(),
+            0,
+            std::ptr::null(),
+            REG_OPTION_VOLATILE,
+            KEY_ALL_ACCESS,
+            std::ptr::null(),
+            &mut h,
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(r, 0);
+    // SAFETY: h was just opened.
+    unsafe { RegCloseKey(h) };
+
+    let key = format!("HKCU\\{sub}");
+    let mut sys = WinSystem::new();
+    let child = format!("{key}\\Hija");
+    sys.create_key(&child).unwrap();
+    sys.set_value(&child, "v", &Value::dword(3)).unwrap();
+    assert_eq!(sys.tree(&key).unwrap().len(), 2);
+    assert_eq!(sys.value(&child, "v").unwrap(), Some(Value::dword(3)));
+    sys.delete_tree(&key).unwrap();
+    assert!(sys.values(&key).unwrap().is_none());
 }
