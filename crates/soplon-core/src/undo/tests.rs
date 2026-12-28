@@ -160,7 +160,13 @@ fn descr(p: &Plan) -> Vec<String> {
 
 #[test]
 fn an_installer_footprint_becomes_a_safe_plan() {
-    let p = plan(&base(), &installed()).unwrap();
+    let p = plan_with_options(
+        &base(),
+        &installed(),
+        &crate::filter::Filter::builtin(),
+        true,
+    )
+    .unwrap();
     assert_eq!(
         descr(&p),
         vec![
@@ -258,7 +264,7 @@ fn scratch(name: &str) -> PathBuf {
 #[test]
 fn registry_steps_run_and_restore_exactly() {
     let (before, after) = (base(), installed());
-    let mut p = plan(&before, &after).unwrap();
+    let mut p = full(&before, &after).unwrap();
     p.steps
         .retain(|s| !matches!(s, Step::Quarantine { .. } | Step::DeleteTask { .. }));
     let mut sys = system_like(&after);
@@ -304,7 +310,7 @@ fn registry_steps_run_and_restore_exactly() {
 
 #[test]
 fn steps_whose_target_changed_since_the_photo_are_skipped() {
-    let p = plan(&base(), &installed()).unwrap();
+    let p = full(&base(), &installed()).unwrap();
     let mut sys = system_like(&installed());
     sys.set_value(RUN, "Foo", &Value::string("otra cosa"))
         .unwrap();
@@ -333,7 +339,7 @@ fn steps_whose_target_changed_since_the_photo_are_skipped() {
 
 #[test]
 fn without_admin_only_user_changes_are_undone() {
-    let p = plan(&base(), &installed()).unwrap();
+    let p = full(&base(), &installed()).unwrap();
     let mut sys = system_like(&installed());
     sys.admin = false;
     let mut only = p.clone();
@@ -515,7 +521,7 @@ fn noise_is_never_undone_even_when_it_is_a_new_key() {
 /// looks like the photo after.
 fn undone(name: &str) -> (MemSystem, PathBuf, Plan) {
     let (before, after) = (base(), installed());
-    let mut p = plan(&before, &after).unwrap();
+    let mut p = full(&before, &after).unwrap();
     p.steps
         .retain(|s| !matches!(s, Step::Quarantine { .. } | Step::DeleteTask { .. }));
     let mut sys = system_like(&after);
@@ -660,4 +666,64 @@ fn a_rule_netsh_cannot_see_is_deleted_from_the_registry() {
     assert_eq!(again.done.len(), 1, "{again:#?}");
     assert!(sys.value(FW, "{R1}").unwrap().is_none());
     fs::remove_dir_all(&pap).unwrap();
+}
+
+#[test]
+fn by_default_only_what_the_program_added_is_undone() {
+    let p = plan(&base(), &installed()).unwrap();
+    let all = descr(&p);
+    assert!(
+        all.iter()
+            .all(|d| !d.contains("Config") && !d.contains("Vieja")),
+        "{all:#?}"
+    );
+    // Startup entries, installed programs, services, tasks and the
+    // firewall are still undone.
+    assert!(all.iter().any(|d| d.ends_with("Run → Foo")));
+    assert!(all.iter().any(|d| d.contains("Uninstall\\Foo")));
+    assert!(all.iter().any(|d| d.contains("servicio FooSvc")));
+    assert!(all.iter().any(|d| d.contains("regla")));
+    assert_eq!(all.len(), 10, "{all:#?}");
+    let why = |what: &str| {
+        p.skipped
+            .iter()
+            .find(|s| s.what.contains(what))
+            .map(|s| s.why.clone())
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        why("Config → modo"),
+        "cambio en una clave que ya existía; usa --incluir-cambios"
+    );
+    assert_eq!(
+        why("Config → borrado"),
+        "cambio en una clave que ya existía; usa --incluir-cambios"
+    );
+    assert!(why("Clave borrada HKCU\\Software\\Vieja").contains("--incluir-cambios"));
+}
+
+#[test]
+fn startup_and_uninstall_keys_are_protected_but_lookalikes_are_not() {
+    for k in [
+        "hkcu\\software\\microsoft\\windows\\currentversion\\run",
+        "hklm\\software\\microsoft\\windows\\currentversion\\runonce",
+        "hklm\\software\\wow6432node\\microsoft\\windows\\currentversion\\run",
+        "hklm\\software\\microsoft\\windows\\currentversion\\uninstall\\foo",
+        "hkcu\\software\\microsoft\\windows\\currentversion\\explorer\\startupapproved\\run",
+        "hklm\\software\\microsoft\\windows\\currentversion\\app paths\\foo.exe",
+    ] {
+        assert!(protected_key(k), "{k}");
+    }
+    for k in [
+        "hkcu\\software\\microsoft\\windows\\currentversion\\runtimebroker",
+        "hkcu\\software\\config",
+        "hklm\\software\\microsoft\\windows\\currentversion\\uninstall",
+    ] {
+        assert!(!protected_key(k), "{k}");
+    }
+}
+
+/// The plan with `--incluir-cambios`.
+fn full(before: &MemPhoto, after: &MemPhoto) -> Result<Plan, crate::Error> {
+    plan_with_options(before, after, &crate::filter::Filter::builtin(), true)
 }

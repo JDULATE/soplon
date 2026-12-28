@@ -302,6 +302,49 @@ pub fn plan(before: &dyn Records, after: &dyn Records) -> Result<Plan, Error> {
     plan_with(before, after, &crate::filter::Filter::builtin())
 }
 
+/// Registry places where a change or removal is the program's own doing,
+/// and so is undone by default: startup entries and installed programs.
+/// Services, firewall rules and tasks have their own rules.
+const PROTECTED_KEYS: &[&str] = &[
+    "\\currentversion\\run",
+    "\\currentversion\\policies\\explorer\\run",
+    "\\currentversion\\explorer\\startupapproved\\",
+    "\\currentversion\\uninstall\\",
+    "\\currentversion\\app paths\\",
+];
+
+fn protected_key(lower: &str) -> bool {
+    PROTECTED_KEYS.iter().any(|p| {
+        lower.match_indices(p).any(|(i, _)| {
+            // «\Run» must be the whole segment (Run, RunOnce, RunOnceEx).
+            let rest = &lower[i + p.len()..];
+            p.ends_with('\\')
+                || rest.is_empty()
+                || rest.starts_with('\\')
+                || rest.starts_with("once")
+        })
+    })
+}
+
+/// Why a registry change is left alone by default, if it is.
+fn needs_include(c: &Change) -> Option<&'static str> {
+    if protected_key(&c.path().to_ascii_lowercase()) {
+        return None;
+    }
+    match c {
+        Change::ValueAdded { .. } => {
+            Some("valor nuevo en una clave que ya existía; usa --incluir-cambios")
+        }
+        Change::ValueChanged { .. } | Change::ValueRemoved { .. } => {
+            Some("cambio en una clave que ya existía; usa --incluir-cambios")
+        }
+        Change::KeyRemoved { .. } => {
+            Some("clave que existía y se borró; para recrearla usa --incluir-cambios")
+        }
+        _ => None,
+    }
+}
+
 /// Builds the undo plan, leaving out what `filter` calls noise: changes
 /// Windows or other programs made on their own are never undone. They are
 /// listed as skipped so the plan says why.
@@ -310,6 +353,20 @@ pub fn plan_with(
     after: &dyn Records,
     filter: &crate::filter::Filter,
 ) -> Result<Plan, Error> {
+    plan_with_options(before, after, filter, false)
+}
+
+/// Like [`plan_with`]. By default only what the program added is undone,
+/// plus changes inside startup entries, installed programs and the
+/// program's own services, tasks and firewall rules. With
+/// `include_changes`, values changed or removed in keys that existed
+/// before are put back too, and removed keys are recreated.
+pub fn plan_with_options(
+    before: &dyn Records,
+    after: &dyn Records,
+    filter: &crate::filter::Filter,
+    include_changes: bool,
+) -> Result<Plan, Error> {
     let report = crate::report::build_with(before, after, filter)?;
     let noise: Vec<_> = report.items.into_iter().filter(|i| i.noise).collect();
     // Keep the comparison's own order, which the plan's steps follow.
@@ -317,7 +374,7 @@ pub fn plan_with(
         .into_iter()
         .filter(|c| !noise.iter().any(|n| &n.change == c))
         .collect();
-    let mut p = plan_changes(&changes, before, after)?;
+    let mut p = plan_changes_with(&changes, before, after, include_changes)?;
     for i in noise {
         p.skipped.push(Skipped {
             what: i.summary,
@@ -335,6 +392,17 @@ pub fn plan_changes(
     changes: &[Change],
     before: &dyn Records,
     after: &dyn Records,
+) -> Result<Plan, Error> {
+    plan_changes_with(changes, before, after, false)
+}
+
+/// [`plan_changes`], optionally putting back changes in keys that existed
+/// before (see [`plan_with_options`]).
+pub fn plan_changes_with(
+    changes: &[Change],
+    before: &dyn Records,
+    after: &dyn Records,
+    include_changes: bool,
 ) -> Result<Plan, Error> {
     let (bm, am) = (before.meta(), after.meta());
     let mut p = Plan {
@@ -474,6 +542,10 @@ pub fn plan_changes(
                         "pertenece a un servicio que ya existía antes; no se toca",
                     ),
                 }
+                continue;
+            }
+            if !include_changes && let Some(why) = needs_include(c) {
+                skip(&mut p, describe_change(c), why);
                 continue;
             }
             match c {
