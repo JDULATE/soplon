@@ -28,6 +28,7 @@ Opciones del informe:
   --todo        Muestra todos los cambios (si no, hasta 10 por categoría)
   --ruido       Muestra también lo que parece ruido (cambios que Windows y otras apps hacen solos)
   --sin-filtro  No aplica ninguna regla de ruido
+  --html <archivo>  Guarda también el informe como página HTML
   --json        Escribe el informe en JSON (cada cambio lleva \"noise\": true o false)
 
 Reglas de ruido propias: %LOCALAPPDATA%\\soplon\\ruido.txt (una por línea:
@@ -48,6 +49,7 @@ struct Flags {
     noise: bool,
     /// Apply no noise rules at all.
     unfiltered: bool,
+    html: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -60,11 +62,19 @@ fn main() -> ExitCode {
         }
         None => Vec::new(),
     };
+    let html = match take_value(&mut args, "--html") {
+        Ok(v) => v.map(PathBuf::from),
+        Err(e) => {
+            eprintln!("soplon: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let flags = Flags {
         all: take_flag(&mut args, "--todo"),
         json: take_flag(&mut args, "--json"),
         noise: take_flag(&mut args, "--ruido"),
         unfiltered: take_flag(&mut args, "--sin-filtro"),
+        html,
     };
     let result = match args.first().map(String::as_str) {
         None | Some("-h" | "--help" | "ayuda") => {
@@ -96,6 +106,21 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Removes `flag <value>` from the arguments and returns the value.
+fn take_value(args: &mut Vec<String>, flag: &str) -> Result<Option<String>, String> {
+    let Some(i) = args.iter().position(|a| a == flag) else {
+        return Ok(None);
+    };
+    if i + 1 >= args.len() {
+        return Err(format!(
+            "{flag} necesita un archivo, como {flag} informe.html"
+        ));
+    }
+    let v = args.remove(i + 1);
+    args.remove(i);
+    Ok(Some(v))
 }
 
 fn take_flag(args: &mut Vec<String>, flag: &str) -> bool {
@@ -329,6 +354,12 @@ fn make_report(before: &dyn Records, after: &dyn Records, flags: &Flags) -> Resu
 }
 
 fn print_report(r: &Report, flags: &Flags) {
+    if let Some(path) = &flags.html {
+        match std::fs::write(path, soplon_core::html::render(r)) {
+            Ok(()) => eprintln!("Informe HTML guardado en {}", path.display()),
+            Err(e) => eprintln!("soplon: no se pudo guardar {}: {e}", path.display()),
+        }
+    }
     if flags.json {
         println!(
             "{}",
@@ -442,6 +473,18 @@ fn thousands(n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_flag_value_is_taken_out() {
+        let mut a: Vec<String> = ["compara", "--html", "r.html", "x"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(take_value(&mut a, "--html"), Ok(Some("r.html".into())));
+        assert_eq!(a, ["compara", "x"]);
+        assert_eq!(take_value(&mut a, "--html"), Ok(None));
+        let mut b: Vec<String> = vec!["compara".into(), "--html".into()];
+        assert!(take_value(&mut b, "--html").is_err());
+    }
 
     #[test]
     fn thousands_use_dots() {

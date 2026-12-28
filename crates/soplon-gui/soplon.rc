@@ -1,0 +1,30 @@
+// Windows resources for soplon-app.exe: the icon Explorer and the taskbar
+// show, and the version details shown in file properties.
+#pragma code_page(65001)
+#include <winver.h>
+
+1 ICON "ui/icon.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION SOPLON_VERSION_COMMA
+PRODUCTVERSION SOPLON_VERSION_COMMA
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Soplón"
+            VALUE "ProductName", "Soplón"
+            VALUE "FileVersion", SOPLON_VERSION
+            VALUE "ProductVersion", SOPLON_VERSION
+            VALUE "OriginalFilename", "soplon-app.exe"
+            VALUE "LegalCopyright", "MIT"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

@@ -8,10 +8,26 @@ programas arrancan ahora con Windows, qué tareas programadas y reglas del
 firewall son nuevas, y qué carpetas y claves del registro se crearon. Está
 escrito en Rust y no usa PowerShell, .NET ni servicios en segundo plano.
 
-> **Estado:** en desarrollo. Ya funcionan el motor, la línea de comandos y
-> el filtro de ruido; faltan la ventana y la opción de deshacer.
+> **Estado:** en desarrollo. Ya funcionan el motor, la línea de comandos, el
+> filtro de ruido, la app de escritorio, el informe HTML y la opción de
+> deshacer; falta la primera versión publicada.
 
-## Uso
+## La app
+
+![Resultados de una instalación en Soplón](docs/resultados.png)
+
+`soplon-app.exe` te guía en tres pasos: toma la foto de antes (si quieres,
+eliges el instalador y Soplón lo abre), instalas, y pulsas **Comparar ahora**.
+Los cambios salen agrupados por categoría, con buscador y detalles al pulsar
+cada uno, y puedes guardarlos como **informe HTML** que se abre en cualquier
+navegador. En **Fotos guardadas** comparas dos fotos cualesquiera o las borras.
+Si no la abriste como administrador, te ofrece reiniciarla así.
+
+| Vigilar | Fotos guardadas |
+|---|---|
+| ![Pasos para vigilar una instalación](docs/inicio.png) | ![Lista de fotos guardadas](docs/fotos.png) |
+
+## Uso en la terminal
 
 ```text
 soplon vigila -- C:\Descargas\instalador.exe
@@ -43,7 +59,8 @@ Soplón · cambios entre 2026-12-27 10:31:05 y 2026-12-27 10:33:40
 | `soplon compara <antes> [<después>]` | Compara dos fotos, o una foto con el sistema ahora |
 | `soplon borra <foto>… \| --todas` | Borra fotos |
 
-Para el informe completo usa `--todo`, y para JSON, `--json`. Las fotos se
+Para el informe completo usa `--todo`; para JSON, `--json`; y para guardarlo
+como página web, `--html informe.html`. Las fotos se
 guardan en `%LOCALAPPDATA%\soplon\fotos`. Abre la terminal **como
 administrador** para que Soplón vea también las tareas programadas.
 
