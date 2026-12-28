@@ -70,13 +70,17 @@ Medido en un PC de desarrollo con 12 núcleos, que tiene 571.000 claves,
 | | |
 |---|---|
 | Foto completa | ~6 s |
-| Tamaño en disco | 41 MB |
-| Memoria | ~430 MB mientras toma la foto |
-| Ejecutable | ~0,5 MB |
+| Memoria al tomar una foto | ~28 MB |
+| Memoria al comparar dos fotos | ~46 MB |
+| Tamaño en disco | ~53 MB por foto |
+| Ejecutable | ~0,6 MB |
 
-Cada zona se recorre en varios hilos, y el registro se lee con las llamadas
-Win32 directas. Comparar dos fotos es un recorrido lineal de dos listas
-ordenadas.
+La foto nunca está entera en memoria. Cada hilo escribe lo que lee
+directamente al archivo, comprimido con LZ4. Para comparar, de la foto de
+antes solo se guarda una huella de 16 bytes por elemento, y la de después se
+lee en streaming. Solo se guardan enteros los elementos que cambiaron. Los
+valores del registro se guardan completos, así que una foto tiene lo
+necesario para deshacer los cambios.
 
 ## Compilar
 
