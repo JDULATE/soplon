@@ -146,6 +146,7 @@ ruido HKCU\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization
 ruido HKCU\Software\Microsoft\Windows NT\CurrentVersion\TaskManager
 ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced @ TaskbarStateLastRun
 ruido HKCU\Software\Microsoft\IdentityCRL
+ruido HKLM\SOFTWARE\Microsoft\IdentityCRL\ClockData
 ruido HKCU\Software\Microsoft\Windows\CurrentVersion\ApplicationFrame
 ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartPage*
 ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\ShellState*
@@ -288,6 +289,20 @@ ruido %APPDATA%\Code\User\workspaceStorage
 ruido %APPDATA%\Code\User\globalStorage
 ruido %APPDATA%\Cursor\User\workspaceStorage
 ruido %APPDATA%\Cursor\User\globalStorage
+# Estado de los navegadores Chromium en el registro: firmas de las
+# preferencias y contadores del actualizador.
+ruido HKCU\Software\**\PreferenceMACs
+ruido HKCU\Software\Microsoft\Edge\PrefsEnclave
+ruido HKCU\Software\Microsoft\AuthCookies
+ruido HKCU\Software\**\ClientState\** @ lastrun
+ruido HKCU\Software\**\ClientState\** @ dr
+ruido HKCU\Software\**\ClientState\** @ metricsid*
+ruido HKCU\Software\**\ClientStateMedium\** @ lastrun
+ruido HKLM\SOFTWARE\**\EdgeUpdate\ClientState\** @ lastrun
+ruido HKLM\SOFTWARE\**\Google\Update\ClientState\** @ lastrun
+ruido HKCU\Software\Microsoft\EdgeUpdate\ClientState\** @ *ping*
+ruido HKCU\Software\Microsoft\EdgeUpdate\ClientState\** @ ExperimentLabels
+ruido %LOCALAPPDATA%\Microsoft\Credentials
 # Firefox
 ruido %LOCALAPPDATA%\Mozilla\Firefox\Profiles\*\cache2
 ruido %LOCALAPPDATA%\Mozilla\Firefox\Profiles\*\startupCache
