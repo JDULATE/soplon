@@ -458,6 +458,73 @@ mod tests {
     }
 
     #[test]
+    fn the_noise_seen_after_a_real_undo_is_builtin() {
+        let f = Filter::builtin();
+        let m = meta();
+        let b = f.bind(&[&m]);
+        for (key, name) in [
+            (
+                "HKCU\\Software\\Microsoft\\IdentityCRL\\Immersive\\production\\Token",
+                "x",
+            ),
+            (
+                "HKLM\\SOFTWARE\\Microsoft\\IdentityCRL\\StoredIdentities",
+                "x",
+            ),
+            (
+                "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\AAD\\Storage\\https://login.microsoftonline.com",
+                "x",
+            ),
+            (
+                "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\TokenBroker\\Cache",
+                "x",
+            ),
+            (
+                "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\IrisService\\Cache",
+                "x",
+            ),
+            (
+                "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\AppListBackup",
+                "x",
+            ),
+            (
+                "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileService\\References\\S-1-5-21",
+                "RefCount",
+            ),
+            (
+                "HKLM\\SOFTWARE\\Microsoft\\Windows Security Health\\Health Advisor",
+                "LastHeartbeat",
+            ),
+            (
+                "HKLM\\SOFTWARE\\WOW6432Node\\BraveSoftware\\Update\\UsageStats\\Daily",
+                "x",
+            ),
+            (
+                "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate",
+                "LastStartedAU",
+            ),
+            (
+                "HKLM\\SOFTWARE\\WOW6432Node\\Google\\Update",
+                "LastStartedAU",
+            ),
+            (
+                "HKCU\\Software\\Microsoft\\Windows\\Windows Error Reporting\\TermReason\\1234",
+                "x",
+            ),
+        ] {
+            assert!(
+                b.is_noise(&value(key, name), Category::Registry),
+                "{key} @ {name}"
+            );
+        }
+        // The updater's own settings are not noise.
+        assert!(!b.is_noise(
+            &value("HKLM\\SOFTWARE\\WOW6432Node\\Google\\Update", "path"),
+            Category::Registry
+        ));
+    }
+
+    #[test]
     fn the_builtin_rules_parse() {
         assert!(Filter::builtin().len() > 20);
         // No rule may name a real user's folders.
