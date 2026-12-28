@@ -449,6 +449,14 @@ impl System for WinSystem {
         Ok(())
     }
 
+    fn task_exists(&self, task: &str) -> bool {
+        Command::new("schtasks")
+            .args(["/Query", "/TN", task])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .is_ok_and(|o| o.status.success())
+    }
+
     fn delete_task(&mut self, task: &str) -> io::Result<()> {
         run(
             Command::new("schtasks").args(["/Delete", "/TN", task, "/F"]),

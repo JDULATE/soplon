@@ -686,6 +686,7 @@ pub trait System {
     fn delete_service(&mut self, name: &str) -> io::Result<()>;
     /// Recreates a service from the values of its registry key.
     fn create_service(&mut self, name: &str, own: &[(String, Value)]) -> io::Result<()>;
+    fn task_exists(&self, task: &str) -> bool;
     fn delete_task(&mut self, task: &str) -> io::Result<()>;
     fn create_task(&mut self, task: &str, xml: &Path) -> io::Result<()>;
     fn delete_firewall_rule(&mut self, name: &str) -> io::Result<()>;
@@ -735,6 +736,158 @@ pub enum Undo {
 pub struct Done {
     pub what: String,
     pub undo: Undo,
+    /// What the undo left in place. A restore only puts the item back if
+    /// it is still exactly like this. Journals written before this field
+    /// existed have it worked out from `what` and `undo` (see [`Done::left`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<Left>,
+    /// Whether a restore already put this one back.
+    #[serde(default)]
+    pub restored: bool,
+}
+
+/// The state an undo step left behind.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "estado", rename_all = "snake_case")]
+pub enum Left {
+    /// The value as the undo left it; None: the undo deleted it.
+    Value {
+        key: String,
+        name: String,
+        value: Option<Value>,
+    },
+    /// Only the value's text is known (old journals).
+    ValueShown {
+        key: String,
+        name: String,
+        shown: String,
+    },
+    KeyAbsent {
+        path: String,
+    },
+    /// A key the undo created, with exactly these values and no subkeys.
+    Key {
+        path: String,
+        values: KeyValues,
+    },
+    /// A key the undo created; its values are unknown (old journals).
+    KeyExists {
+        path: String,
+    },
+    PathAbsent {
+        path: String,
+    },
+    ServiceAbsent {
+        name: String,
+    },
+    TaskAbsent {
+        task: String,
+    },
+    FirewallAbsent {
+        key: String,
+        ids: Vec<String>,
+    },
+}
+
+/// What a step leaves behind when it is done.
+fn left_of(step: &Step) -> Left {
+    match step {
+        Step::DeleteService { name, .. } => Left::ServiceAbsent { name: name.clone() },
+        Step::DeleteTask { task, .. } => Left::TaskAbsent { task: task.clone() },
+        Step::DeleteFirewallRule { key, ids, .. } => Left::FirewallAbsent {
+            key: key.clone(),
+            ids: ids.clone(),
+        },
+        Step::DeleteValue { key, name, .. } => Left::Value {
+            key: key.clone(),
+            name: name.clone(),
+            value: None,
+        },
+        Step::RestoreValue {
+            key, name, value, ..
+        } => Left::Value {
+            key: key.clone(),
+            name: name.clone(),
+            value: Some(value.clone()),
+        },
+        Step::DeleteKey { path, .. } => Left::KeyAbsent { path: path.clone() },
+        Step::CreateKey { path, values } => Left::Key {
+            path: path.clone(),
+            values: values.clone(),
+        },
+        Step::Quarantine { path, .. } => Left::PathAbsent { path: path.clone() },
+    }
+}
+
+impl Done {
+    /// What the undo left, recorded or (for old journals) worked out.
+    pub fn left(&self) -> Option<Left> {
+        if let Some(l) = &self.left {
+            return Some(l.clone());
+        }
+        Some(match &self.undo {
+            Undo::CreateTree { keys } => Left::KeyAbsent {
+                path: keys.first()?.0.clone(),
+            },
+            Undo::DeleteKey { path } => Left::KeyExists { path: path.clone() },
+            Undo::MoveBack { to, .. } => Left::PathAbsent { path: to.clone() },
+            Undo::CreateService { name, .. } => Left::ServiceAbsent { name: name.clone() },
+            Undo::CreateTask { task, .. } => Left::TaskAbsent { task: task.clone() },
+            Undo::SetFirewallValues { key, values } => Left::FirewallAbsent {
+                key: key.clone(),
+                ids: values.iter().map(|(n, _)| n.clone()).collect(),
+            },
+            Undo::SetValue { key, name, .. } => {
+                if self.what.starts_with("Borrar el valor ") {
+                    Left::Value {
+                        key: key.clone(),
+                        name: name.clone(),
+                        value: None,
+                    }
+                } else {
+                    let prefix = format!("Devolver {key} → {} a ", shown(name));
+                    Left::ValueShown {
+                        key: key.clone(),
+                        name: name.clone(),
+                        shown: self.what.strip_prefix(&prefix)?.to_string(),
+                    }
+                }
+            }
+            Undo::DeleteValue { key, name } => {
+                let prefix = format!("Recrear el valor {key} → {} = ", shown(name));
+                Left::ValueShown {
+                    key: key.clone(),
+                    name: name.clone(),
+                    shown: self.what.strip_prefix(&prefix)?.to_string(),
+                }
+            }
+        })
+    }
+}
+
+/// Whether the system still holds what the undo left.
+fn still_left(left: &Left, sys: &dyn System) -> io::Result<bool> {
+    let same_set =
+        |a: &KeyValues, b: &KeyValues| a.len() == b.len() && a.iter().all(|x| b.contains(x));
+    Ok(match left {
+        Left::Value { key, name, value } => sys.value(key, name)? == *value,
+        Left::ValueShown { key, name, shown } => {
+            sys.value(key, name)?.map(|v| v.display()).as_deref() == Some(shown.as_str())
+        }
+        Left::KeyAbsent { path } => sys.values(path)?.is_none(),
+        Left::Key { path, values } => {
+            let tree = sys.tree(path)?;
+            tree.len() == 1 && same_set(&tree[0].1, values)
+        }
+        Left::KeyExists { path } => sys.tree(path)?.len() == 1,
+        Left::PathAbsent { path } => fs::symlink_metadata(path).is_err(),
+        Left::ServiceAbsent { name } => !sys.service_exists(name),
+        Left::TaskAbsent { task } => !sys.task_exists(task),
+        Left::FirewallAbsent { key, ids } => {
+            let current = sys.values(key)?.unwrap_or_default();
+            !current.iter().any(|(n, _)| ids.contains(n))
+        }
+    })
 }
 
 /// The journal kept in a papelera folder.
@@ -745,6 +898,8 @@ pub struct Journal {
     pub before: String,
     pub after: String,
     pub done: Vec<Done>,
+    /// Whether every step was put back.
+    #[serde(default)]
     pub restored: bool,
 }
 
@@ -903,6 +1058,8 @@ pub fn execute(
                 journal.done.push(Done {
                     what: what.clone(),
                     undo,
+                    left: Some(left_of(step)),
+                    restored: false,
                 });
                 journal.save(papelera)?;
                 out.done.push(what);
@@ -960,7 +1117,24 @@ fn run_step(
                 return Ok(Err(CHANGED.into()));
             }
             let values: KeyValues = same.into_iter().cloned().collect();
-            sys.delete_firewall_rule(name)?;
+            // netsh only knows the rules the firewall has loaded; one that so
+            // far exists only in the registry (as after a restore) is
+            // removed from the registry directly. The copy above is kept
+            // either way.
+            let netsh = sys.delete_firewall_rule(name);
+            let leftover: Vec<String> = sys
+                .values(key)?
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(n, _)| n)
+                .filter(|n| wanted.contains(n.as_str()))
+                .collect();
+            for id in &leftover {
+                sys.delete_value(key, id)?;
+            }
+            if leftover.is_empty() {
+                netsh?;
+            }
             Undo::SetFirewallValues {
                 key: key.clone(),
                 values,
@@ -1073,6 +1247,19 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Puts back everything a journal undid, newest first.
 pub fn restore(papelera: &Path, sys: &mut dyn System) -> Result<Outcome, Error> {
+    restore_with(papelera, sys, &[])
+}
+
+/// Like [`restore`], leaving out the steps whose description contains any
+/// of `exclude` (ignoring case). Each item is put back only if it is still
+/// as the undo left it: anything that changed since (Windows or another
+/// program wrote to it again) is left alone. Steps put back are marked in
+/// the journal, so running it again does only what is left.
+pub fn restore_with(
+    papelera: &Path,
+    sys: &mut dyn System,
+    exclude: &[String],
+) -> Result<Outcome, Error> {
     let mut journal = Journal::load(papelera)?;
     let mut out = Outcome::default();
     if journal.restored {
@@ -1080,13 +1267,49 @@ pub fn restore(papelera: &Path, sys: &mut dyn System) -> Result<Outcome, Error> 
             .push(not_now(papelera.display().to_string(), "ya se restauró"));
         return Ok(out);
     }
-    for d in journal.done.iter().rev() {
+    let exclude: Vec<String> = exclude.iter().map(|e| e.to_lowercase()).collect();
+    for i in (0..journal.done.len()).rev() {
+        let d = journal.done[i].clone();
+        if d.restored {
+            continue;
+        }
+        let what = d.what.to_lowercase();
+        if exclude.iter().any(|e| what.contains(e)) {
+            out.skipped
+                .push(not_now(d.what.clone(), "excluido con --excluir"));
+            continue;
+        }
+        let Some(left) = d.left() else {
+            out.skipped.push(not_now(
+                d.what.clone(),
+                "no se sabe qué dejó el deshacer; no se toca",
+            ));
+            continue;
+        };
+        match still_left(&left, sys) {
+            Ok(true) => {}
+            Ok(false) => {
+                out.skipped.push(not_now(
+                    d.what.clone(),
+                    "cambió desde el deshacer; no se toca",
+                ));
+                continue;
+            }
+            Err(e) => {
+                out.failed.push(not_now(d.what.clone(), &e.to_string()));
+                continue;
+            }
+        }
         match undo_one(&d.undo, sys, papelera) {
-            Ok(()) => out.done.push(d.what.clone()),
+            Ok(()) => {
+                journal.done[i].restored = true;
+                journal.save(papelera)?;
+                out.done.push(d.what.clone());
+            }
             Err(e) => out.failed.push(not_now(d.what.clone(), &e.to_string())),
         }
     }
-    journal.restored = true;
+    journal.restored = journal.done.iter().all(|d| d.restored);
     journal.save(papelera)?;
     Ok(out)
 }
@@ -1172,6 +1395,9 @@ pub struct MemSystem {
     pub tasks: HashSet<String>,
     pub firewall_deleted: Vec<String>,
     pub tasks_created: Vec<String>,
+    /// Makes `delete_firewall_rule` fail like netsh does for a rule the
+    /// firewall has not loaded.
+    pub netsh_fails: bool,
 }
 
 impl MemSystem {
@@ -1249,6 +1475,9 @@ impl System for MemSystem {
         self.services.insert(name.into());
         Ok(())
     }
+    fn task_exists(&self, task: &str) -> bool {
+        self.tasks.contains(task)
+    }
     fn delete_task(&mut self, task: &str) -> io::Result<()> {
         self.tasks.remove(task);
         Ok(())
@@ -1265,6 +1494,9 @@ impl System for MemSystem {
         Ok(())
     }
     fn delete_firewall_rule(&mut self, name: &str) -> io::Result<()> {
+        if self.netsh_fails {
+            return Err(io::Error::other("netsh: no hay reglas que coincidan"));
+        }
         self.firewall_deleted.push(name.into());
         for vals in self.keys.values_mut() {
             vals.retain(|_, v| rule_name(v).as_deref() != Some(name));
