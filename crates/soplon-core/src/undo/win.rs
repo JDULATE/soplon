@@ -9,13 +9,13 @@ use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
 use windows_sys::Win32::Foundation::{
-    ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SUCCESS, WIN32_ERROR,
+    ERROR_CHILD_MUST_BE_VOLATILE, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SUCCESS, WIN32_ERROR,
 };
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_CREATE_SUB_KEY, KEY_ENUMERATE_SUB_KEYS,
-    KEY_QUERY_VALUE, KEY_SET_VALUE, KEY_WOW64_64KEY, RegCloseKey, RegCreateKeyExW, RegDeleteTreeW,
-    RegDeleteValueW, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, RegQueryInfoKeyW,
-    RegQueryValueExW, RegSetValueExW,
+    KEY_QUERY_VALUE, KEY_SET_VALUE, KEY_WOW64_64KEY, REG_OPTION_NON_VOLATILE, REG_OPTION_VOLATILE,
+    RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegEnumKeyExW, RegEnumValueW,
+    RegOpenKeyExW, RegQueryInfoKeyW, RegQueryValueExW, RegSetValueExW,
 };
 use windows_sys::Win32::System::Services::{
     CloseServiceHandle, ControlService, CreateServiceW, DeleteService, OpenSCManagerW,
@@ -95,21 +95,31 @@ fn open(path: &str, access: u32) -> io::Result<Option<Key>> {
 fn create(path: &str) -> io::Result<Key> {
     let (hive, sub) = split(path)?;
     let sub = wide(sub);
-    let mut h: HKEY = std::ptr::null_mut();
-    // SAFETY: valid hive, null-terminated name, out pointer.
-    let r = unsafe {
-        RegCreateKeyExW(
-            hive,
-            sub.as_ptr(),
-            0,
-            std::ptr::null(),
-            0,
-            KEY_SET_VALUE | KEY_CREATE_SUB_KEY | KEY_WOW64_64KEY,
-            std::ptr::null(),
-            &mut h,
-            std::ptr::null_mut(),
-        )
+    let open = |options: u32| {
+        let mut h: HKEY = std::ptr::null_mut();
+        // SAFETY: valid hive, null-terminated name, out pointer.
+        let r = unsafe {
+            RegCreateKeyExW(
+                hive,
+                sub.as_ptr(),
+                0,
+                std::ptr::null(),
+                options,
+                KEY_SET_VALUE | KEY_CREATE_SUB_KEY | KEY_WOW64_64KEY,
+                std::ptr::null(),
+                &mut h,
+                std::ptr::null_mut(),
+            )
+        };
+        (r, h)
     };
+    let (mut r, mut h) = open(REG_OPTION_NON_VOLATILE);
+    // Under a volatile key (one that lives only in memory until the next
+    // restart, like the session caches) a new key must be volatile too, as
+    // the original was.
+    if r == ERROR_CHILD_MUST_BE_VOLATILE {
+        (r, h) = open(REG_OPTION_VOLATILE);
+    }
     if r == ERROR_SUCCESS {
         Ok(Key(h))
     } else {
