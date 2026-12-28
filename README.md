@@ -8,8 +8,8 @@ programas arrancan ahora con Windows, qué tareas programadas y reglas del
 firewall son nuevas, y qué carpetas y claves del registro se crearon. Está
 escrito en Rust y no usa PowerShell, .NET ni servicios en segundo plano.
 
-> **Estado:** en desarrollo. Ya funcionan el motor y la línea de comandos;
-> faltan el filtro de ruido, la ventana y la opción de deshacer.
+> **Estado:** en desarrollo. Ya funcionan el motor, la línea de comandos y
+> el filtro de ruido; faltan la ventana y la opción de deshacer.
 
 ## Uso
 
@@ -81,6 +81,51 @@ Los archivos se mueven allí en vez de borrarse, y hay un `diario.json` y un
 `soplon restaura <papelera>` lo vuelve a dejar todo como estaba. Las reglas
 del firewall se restauran en el registro y se aplican al reiniciar el
 servicio del firewall o el equipo.
+## Ruido
+
+Mientras instalas algo, Windows y las apps abiertas también cambian cosas:
+cachés del navegador, contadores del Explorador, telemetría, Windows Update…
+Soplón las reconoce con una lista de reglas integrada y las oculta del
+informe; al final dice cuántas ocultó.
+
+| Opción | Qué hace |
+|---|---|
+| `--ruido` | Enseña también lo que parece ruido, en una sección aparte |
+| `--sin-filtro` | No aplica ninguna regla |
+
+El filtro actúa al hacer el informe, no al tomar la foto: las fotos lo
+guardan todo, así que una regla nueva también explica fotos antiguas.
+
+Hay cosas que **nunca** se ocultan, digan lo que digan las reglas: servicios
+y drivers, arranque con Windows, tareas programadas, reglas del firewall,
+programas instalados, `Program Files` y accesos directos. Los valores de
+estado que Windows reescribe dentro de servicios y tareas existentes, como la
+hora de la última ejecución de una tarea, no cuentan como parte de ellos y
+pueden ocultarse.
+
+### Reglas propias
+
+Crea `%LOCALAPPDATA%\soplon\ruido.txt` con una regla por línea:
+
+```text
+# Ocultar las partidas guardadas de mi juego
+ruido   %APPDATA%\MiJuego\saves
+# Una regla integrada me oculta algo que sí quiero ver
+mostrar %LOCALAPPDATA%\MiApp\logs
+# Solo los valores cuyo nombre encaja
+ruido   HKCU\Software\MiApp @ Last*
+```
+
+- **Rutas:** un patrón cubre la ruta que nombra y todo lo que hay debajo.
+- **Comodines:** `*` y `?` valen dentro de un tramo, y `**` vale por
+  cualquier número de tramos.
+- **Mayúsculas:** no importan.
+- **Carpetas:** se escriben con `%LOCALAPPDATA%`, `%APPDATA%`,
+  `%PROGRAMDATA%`, `%PROGRAMFILES%`, `%PROGRAMFILES(X86)%`, `%USERPROFILE%` y
+  `%SYSTEMROOT%`. Soplón las toma de las propias fotos.
+- **Prioridad:** `mostrar` gana a cualquier `ruido`.
+- **Lista integrada:**
+  [`crates/soplon-core/src/ruido.txt`](crates/soplon-core/src/ruido.txt).
 
 ## Qué vigila
 

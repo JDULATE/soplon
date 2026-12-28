@@ -296,10 +296,37 @@ fn driver_path(image: &str, windir: &str) -> String {
     p
 }
 
-/// Builds the undo plan for what changed from `before` to `after`.
+/// Builds the undo plan for what changed from `before` to `after`, leaving
+/// out what the built-in noise rules recognise.
 pub fn plan(before: &dyn Records, after: &dyn Records) -> Result<Plan, Error> {
-    let changes = diff(before, after)?;
-    plan_changes(&changes, before, after)
+    plan_with(before, after, &crate::filter::Filter::builtin())
+}
+
+/// Builds the undo plan, leaving out what `filter` calls noise: changes
+/// Windows or other programs made on their own are never undone. They are
+/// listed as skipped so the plan says why.
+pub fn plan_with(
+    before: &dyn Records,
+    after: &dyn Records,
+    filter: &crate::filter::Filter,
+) -> Result<Plan, Error> {
+    let report = crate::report::build_with(before, after, filter)?;
+    let noise: Vec<_> = report.items.into_iter().filter(|i| i.noise).collect();
+    // Keep the comparison's own order, which the plan's steps follow.
+    let changes: Vec<Change> = diff(before, after)?
+        .into_iter()
+        .filter(|c| !noise.iter().any(|n| &n.change == c))
+        .collect();
+    let mut p = plan_changes(&changes, before, after)?;
+    for i in noise {
+        p.skipped.push(Skipped {
+            what: i.summary,
+            why:
+                "es ruido (Windows u otro programa lo cambió solo); usa --sin-filtro para incluirlo"
+                    .into(),
+        });
+    }
+    Ok(p)
 }
 
 /// Builds the plan for a list of changes already computed between the two

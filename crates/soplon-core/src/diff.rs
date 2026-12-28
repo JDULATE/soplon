@@ -90,7 +90,8 @@ impl Change {
         }
     }
 
-    fn name(&self) -> &str {
+    /// The value name for value changes, "" otherwise.
+    pub fn name(&self) -> &str {
         match self {
             Change::ValueAdded { name, .. }
             | Change::ValueRemoved { name, .. }

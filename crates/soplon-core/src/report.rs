@@ -3,6 +3,7 @@
 
 use crate::Error;
 use crate::diff::{Change, diff};
+use crate::filter::Filter;
 use crate::model::{Meta, Records, RootKind, Value, leaf, parent};
 use serde::Serialize;
 
@@ -82,6 +83,9 @@ pub struct Item {
     pub summary: String,
     /// Extra lines: the command it runs, its start type…
     pub details: Vec<String>,
+    /// Whether the noise filter considers it something Windows or a running
+    /// app changed by itself, not the program being watched.
+    pub noise: bool,
     pub change: Change,
 }
 
@@ -96,23 +100,51 @@ pub struct Report {
 }
 
 impl Report {
+    /// Items in a category that are not noise.
     pub fn count(&self, c: Category) -> usize {
-        self.items.iter().filter(|i| i.category == c).count()
+        self.shown().filter(|i| i.category == c).count()
     }
 
+    /// The items that are not noise.
+    pub fn shown(&self) -> impl Iterator<Item = &Item> {
+        self.items.iter().filter(|i| !i.noise)
+    }
+
+    /// How many items the noise filter hid.
+    pub fn hidden(&self) -> usize {
+        self.items.iter().filter(|i| i.noise).count()
+    }
+
+    /// Categories with items that are not noise, most important first.
     pub fn categories(&self) -> Vec<Category> {
-        let mut v: Vec<Category> = self.items.iter().map(|i| i.category).collect();
+        let mut v: Vec<Category> = self.shown().map(|i| i.category).collect();
         v.sort();
         v.dedup();
         v
     }
 }
 
+/// Builds the report, marking noise with the built-in rules.
 pub fn build(before: &dyn Records, after: &dyn Records) -> Result<Report, Error> {
+    build_with(before, after, &Filter::builtin())
+}
+
+/// Builds the report, marking noise with `filter` (`Filter::none()` marks
+/// nothing).
+pub fn build_with(
+    before: &dyn Records,
+    after: &dyn Records,
+    filter: &Filter,
+) -> Result<Report, Error> {
     let (b, a) = (before.meta(), after.meta());
+    let bound = filter.bind(&[a, b]);
     let mut items: Vec<Item> = diff(before, after)?
         .into_iter()
-        .map(|c| describe(c, b, a))
+        .map(|c| {
+            let mut item = describe(c, b, a);
+            item.noise = bound.is_noise(&item.change, item.category);
+            item
+        })
         .collect();
     items.sort_by(|a, b| {
         let k = |i: &Item| {
@@ -146,14 +178,25 @@ fn category(change: &Change, snap: &Meta) -> Category {
         if p.contains("\\firewallpolicy\\firewallrules") {
             Category::Firewall
         } else if p.starts_with("hklm\\system\\currentcontrolset\\services\\") {
-            Category::Services
+            if service_state(change, &p) {
+                Category::Registry
+            } else {
+                Category::Services
+            }
         } else if RUN_KEYS
             .iter()
             .any(|k| p.ends_with(k) || p.contains(&format!("{k}\\")))
         {
             Category::Startup
         } else if p.contains("\\schedule\\taskcache\\") {
-            Category::Tasks
+            // DynamicInfo is when a task last ran, rewritten on every run.
+            if matches!(change, Change::ValueChanged { .. })
+                && change.name().eq_ignore_ascii_case("DynamicInfo")
+            {
+                Category::Registry
+            } else {
+                Category::Tasks
+            }
         } else if p.contains("\\currentversion\\uninstall\\") {
             Category::Programs
         } else if p.contains("\\classes\\") || p.ends_with("\\classes") {
@@ -176,6 +219,28 @@ fn category(change: &Change, snap: &Meta) -> Category {
             None => Category::Files,
         }
     }
+}
+
+/// Whether a change under `Services` is a service's own running state rather
+/// than what the service is. Keys appearing or disappearing, and values of a
+/// service's own key or of its `Parameters` key (where `ServiceDll` lives),
+/// define the service and stay under services. Values deeper down (W32Time's
+/// `SecureTimeLimits`, `bam\State`, network interface leases…) are state
+/// Windows rewrites constantly, so they go with the rest of the registry.
+fn service_state(change: &Change, lower: &str) -> bool {
+    if !matches!(
+        change,
+        Change::ValueAdded { .. } | Change::ValueRemoved { .. } | Change::ValueChanged { .. }
+    ) {
+        return false;
+    }
+    let rest = &lower["hklm\\system\\currentcontrolset\\services\\".len()..];
+    let mut parts = rest.split('\\');
+    let _service = parts.next();
+    !matches!(
+        (parts.next(), parts.next()),
+        (None, _) | (Some("parameters"), None)
+    )
 }
 
 fn describe(change: Change, before: &Meta, after: &Meta) -> Item {
@@ -399,6 +464,7 @@ fn describe(change: Change, before: &Meta, after: &Meta) -> Item {
         kind,
         summary,
         details,
+        noise: false,
         change,
     }
 }
@@ -485,6 +551,90 @@ mod tests {
         s.dir("C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup");
         s.dir("C:\\Program Files");
         s
+    }
+
+    #[test]
+    fn windows_own_churn_is_hidden_but_an_installer_footprint_is_not() {
+        let mut a = system();
+        s_key(
+            &mut a,
+            "HKLM\\SYSTEM\\CurrentControlSet\\Services\\W32Time\\SecureTimeLimits",
+            1,
+        );
+        s_key(
+            &mut a,
+            "HKLM\\SYSTEM\\CurrentControlSet\\Services\\bam\\State\\UserSettings\\S-1",
+            1,
+        );
+        s_key(
+            &mut a,
+            "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist\\{G}\\Count",
+            1,
+        );
+        a.file("C:\\Users\\u\\AppData\\Roaming\\Discord\\Cache\\data_1", 10);
+        a.dir("C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup");
+        let mut b = a.clone();
+        s_key(
+            &mut b,
+            "HKLM\\SYSTEM\\CurrentControlSet\\Services\\W32Time\\SecureTimeLimits",
+            2,
+        );
+        s_key(
+            &mut b,
+            "HKLM\\SYSTEM\\CurrentControlSet\\Services\\bam\\State\\UserSettings\\S-1",
+            2,
+        );
+        s_key(
+            &mut b,
+            "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist\\{G}\\Count",
+            2,
+        );
+        b.file("C:\\Users\\u\\AppData\\Roaming\\Discord\\Cache\\data_1", 20);
+        // The real footprint, including a service hidden in a Cache-looking
+        // folder name and a startup entry: none of it may be hidden.
+        b.key(
+            "HKLM\\SYSTEM\\CurrentControlSet\\Services\\Cache",
+            &[("ImagePath", Value::string("x.exe"))],
+        );
+        b.key(
+            "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+            &[("Foo", Value::string("foo.exe"))],
+        );
+        b.file("C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\x.log", 1);
+
+        let r = build(&a, &b).unwrap();
+        let shown: Vec<&str> = r.shown().map(|i| i.summary.as_str()).collect();
+        assert_eq!(
+            shown,
+            vec![
+                "Servicio nuevo: Cache",
+                "Se añade al arranque: Foo",
+                "Se añade al arranque: x.log"
+            ]
+        );
+        assert_eq!(r.hidden(), 4);
+        // Nothing is hidden without rules.
+        let all = build_with(&a, &b, &Filter::none()).unwrap();
+        assert_eq!(all.hidden(), 0);
+        assert_eq!(all.items.len(), 7);
+        // The service-definition values of an existing service stay services.
+        let mut c = a.clone();
+        c.key(
+            "HKLM\\SYSTEM\\CurrentControlSet\\Services\\W32Time",
+            &[("ImagePath", Value::string("old.exe"))],
+        );
+        let mut d = c.clone();
+        d.key(
+            "HKLM\\SYSTEM\\CurrentControlSet\\Services\\W32Time",
+            &[("ImagePath", Value::string("evil.exe"))],
+        );
+        let r = build_with(&c, &d, &Filter::parse("ruido **").unwrap()).unwrap();
+        assert_eq!(r.shown().count(), 1);
+        assert_eq!(r.items[0].category, Category::Services);
+    }
+
+    fn s_key(s: &mut MemPhoto, path: &str, n: u32) {
+        s.key(path, &[("v", Value::dword(n))]);
     }
 
     #[test]

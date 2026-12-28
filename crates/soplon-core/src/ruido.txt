@@ -1,0 +1,416 @@
+# Reglas de ruido integradas de Soplón.
+#
+# Cada línea: «ruido <patrón>» o «mostrar <patrón>». Un patrón cubre la ruta
+# que nombra y todo lo que hay debajo. «*» y «?» valen dentro de un tramo y
+# «**» vale por cualquier número de tramos. Se ignoran mayúsculas.
+# «<clave> @ <nombre>» solo afecta a los valores cuyo nombre encaja.
+#
+# Nunca se oculta nada de servicios y drivers, arranque, tareas programadas,
+# firewall, programas instalados, Program Files ni accesos directos, diga lo
+# que diga esta lista.
+
+# ── Explorador y actividad del usuario ───────────────────────────────────
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FeatureUsage
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\RecentDocs
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\TypedPaths
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\WordWheelQuery
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\ComDlg32
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StreamMRU
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\CIDSizeMRU
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Search
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\RecentApps
+ruido HKCU\Software\Microsoft\Windows\Shell\BagMRU
+ruido HKCU\Software\Microsoft\Windows\Shell\Bags
+ruido HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\BagMRU
+ruido HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\Bags
+ruido HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache
+ruido HKCU\Software\Classes\Local Settings\MrtCache
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\CloudStore
+# Historial que Windows lleva de los programas recién instalados (lo escribe Windows, no el instalador).
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\UFH
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Search
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\SearchSettings
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\PushNotifications
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\** @ LastUsedTime*
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\** @ LastUsedTime*
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Holographic
+ruido HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Compatibility Assistant
+ruido HKCU\Software\Microsoft\InputPersonalization
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband @ Favorites*
+ruido %LOCALAPPDATA%\Microsoft\Windows\Explorer
+ruido %LOCALAPPDATA%\IconCache.db
+ruido %APPDATA%\Microsoft\Windows\Recent
+ruido %LOCALAPPDATA%\Microsoft\Windows\Notifications
+ruido %LOCALAPPDATA%\Microsoft\Windows\ActionCenterCache
+ruido %LOCALAPPDATA%\Microsoft\Windows\Caches
+ruido %LOCALAPPDATA%\Microsoft\Windows\INetCache
+ruido %LOCALAPPDATA%\Microsoft\Windows\INetCookies
+ruido %LOCALAPPDATA%\Microsoft\Windows\WebCache
+ruido %LOCALAPPDATA%\Microsoft\Windows\History
+ruido %LOCALAPPDATA%\Microsoft\Windows\WER
+ruido %LOCALAPPDATA%\Microsoft\Windows\PowerShell
+ruido %LOCALAPPDATA%\Microsoft\Windows\Shell\*.tmp
+ruido %LOCALAPPDATA%\ConnectedDevicesPlatform
+ruido %LOCALAPPDATA%\CrashDumps
+ruido %LOCALAPPDATA%\D3DSCache
+ruido %LOCALAPPDATA%\Microsoft\CLR_v4.0*\UsageLogs
+ruido %LOCALAPPDATA%\Microsoft\Windows\Explorer\*.db
+ruido %LOCALAPPDATA%\Microsoft\Windows\SettingSync
+ruido %LOCALAPPDATA%\Microsoft\TokenBroker
+ruido %LOCALAPPDATA%\Microsoft\Windows\CloudStore
+ruido %LOCALAPPDATA%\Microsoft\IdentityCache
+ruido %LOCALAPPDATA%\Microsoft\OneAuth
+ruido %LOCALAPPDATA%\Microsoft\Windows\AppCache
+ruido %LOCALAPPDATA%\Microsoft\Windows\Burn
+ruido %LOCALAPPDATA%\Microsoft\Windows\GameExplorer
+ruido %LOCALAPPDATA%\Microsoft\Windows\Temporary Internet Files
+
+# Apps de la Store: estado y cachés que cambian al usarlas.
+ruido %LOCALAPPDATA%\Packages\*\AC
+ruido %LOCALAPPDATA%\Packages\*\LocalCache
+ruido %LOCALAPPDATA%\Packages\*\TempState
+ruido %LOCALAPPDATA%\Packages\*\Settings
+ruido %LOCALAPPDATA%\Packages\*\AppData
+ruido %LOCALAPPDATA%\Packages\*\LocalState\**\*.log
+ruido %LOCALAPPDATA%\Packages\*\LocalState\**\*.db-wal
+ruido %LOCALAPPDATA%\Packages\*\LocalState\**\*.db-shm
+
+# ── Servicios de Windows: búsqueda, Defender, telemetría, actualizaciones ─
+ruido %PROGRAMDATA%\Microsoft\Windows Defender
+ruido %PROGRAMDATA%\Microsoft\Search
+ruido %PROGRAMDATA%\Microsoft\Diagnosis
+ruido %PROGRAMDATA%\Microsoft\Windows\WER
+ruido %PROGRAMDATA%\Microsoft\Windows\Caches
+ruido %PROGRAMDATA%\Microsoft\Windows\DeviceMetadataCache
+ruido %PROGRAMDATA%\Microsoft\Windows\wfp
+ruido %PROGRAMDATA%\Microsoft\Windows\AppRepository\*.srd-*
+ruido %PROGRAMDATA%\Microsoft\Windows\AppRepository\StateRepository-*
+ruido %PROGRAMDATA%\Microsoft\Network\Downloader
+ruido %PROGRAMDATA%\Microsoft\Windows\LfSvc
+ruido %PROGRAMDATA%\Microsoft\Windows\ClipSVC
+ruido %PROGRAMDATA%\Microsoft\Crypto\RSA\MachineKeys
+ruido %PROGRAMDATA%\Microsoft\EdgeUpdate\Log
+ruido %PROGRAMDATA%\USOPrivate
+ruido %PROGRAMDATA%\USOShared
+ruido %PROGRAMDATA%\regid.1991-06.com.microsoft
+ruido %PROGRAMDATA%\Packages\*\*\AC
+ruido %PROGRAMDATA%\Packages\*\*\LocalState\**\*.log
+ruido HKLM\SOFTWARE\Microsoft\Windows Defender
+ruido HKLM\SOFTWARE\Microsoft\Windows Search
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate
+ruido HKLM\SOFTWARE\Microsoft\WindowsUpdate
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Diagnostics
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Group Policy\ServiceInstances
+ruido HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Group Policy\ServiceInstances
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Group Policy\State
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Group Policy\Status
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Group Policy\History
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Group Policy\DataStore
+ruido HKLM\SOFTWARE\Microsoft\DeliveryOptimization
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization
+ruido HKLM\SOFTWARE\Microsoft\SQMClient
+ruido HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting
+ruido HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tasks\** @ DynamicInfo
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Reliability
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\LogonUI
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT
+ruido HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Superfetch
+ruido HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Notifications\Data
+ruido HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon @ LastUsedUsername
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Shell\Bags
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsStore\WindowsUpdate
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\** @ *Timestamp*
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OOBE\Stats
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\SMDEn
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\StorageSense
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Setup\Sysprep*
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\DataCollection
+ruido HKLM\SOFTWARE\Microsoft\WcmSvc
+ruido HKLM\SOFTWARE\Microsoft\Tracing
+ruido HKLM\SOFTWARE\Microsoft\PolicyManager\providers
+ruido HKLM\SOFTWARE\Microsoft\Provisioning
+ruido HKLM\SOFTWARE\Microsoft\IdentityStore
+ruido HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList\Signatures
+ruido HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList\Profiles\** @ DateLastConnected
+ruido HKLM\SOFTWARE\Microsoft\Cryptography\RNG
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\SessionsPending
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings\Connections
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings\5.0\Cache
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings\Wpad
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Diagnostics
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Privacy
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization
+ruido HKCU\Software\Microsoft\Windows NT\CurrentVersion\TaskManager
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced @ TaskbarStateLastRun
+ruido HKCU\Software\Microsoft\IdentityCRL
+ruido HKLM\SOFTWARE\Microsoft\IdentityCRL\ClockData
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\ApplicationFrame
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartPage*
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\ShellState*
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR
+ruido HKCU\Software\Microsoft\GameBar
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Lock Screen
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\UFH
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Cached
+ruido HKCU\Software\Microsoft\Windows\CurrentVersion\WinTrust\Trust Providers\Software Publishing @ State
+
+# Archivos de registro, temporales y bloqueos dentro de AppData.
+ruido %LOCALAPPDATA%\**\*.log
+ruido %LOCALAPPDATA%\**\*.log.*
+ruido %LOCALAPPDATA%\**\*.etl
+ruido %LOCALAPPDATA%\**\*.tmp
+ruido %LOCALAPPDATA%\**\*.lock
+ruido %LOCALAPPDATA%\**\LOCK
+ruido %LOCALAPPDATA%\**\logs
+ruido %APPDATA%\**\*.log
+ruido %APPDATA%\**\*.log.*
+ruido %APPDATA%\**\*.etl
+ruido %APPDATA%\**\*.tmp
+ruido %APPDATA%\**\*.lock
+ruido %APPDATA%\**\LOCK
+ruido %APPDATA%\**\logs
+ruido %PROGRAMDATA%\**\*.etl
+ruido %PROGRAMDATA%\**\*.log
+ruido %USERPROFILE%\NTUSER.DAT*
+ruido %USERPROFILE%\ntuser.*
+
+# Carpetas de Windows que el propio sistema reescribe.
+ruido %SYSTEMROOT%\System32\*.log
+ruido %SYSTEMROOT%\System32\LogFiles
+ruido %SYSTEMROOT%\System32\sru
+ruido %SYSTEMROOT%\System32\wdi
+ruido %SYSTEMROOT%\System32\WDI
+ruido %SYSTEMROOT%\System32\drivers\DriverData
+ruido %SYSTEMROOT%\SysWOW64\*.log
+
+# ── Navegadores (Chrome, Edge, Brave y apps Electron) ────────────────────
+ruido %LOCALAPPDATA%\**\User Data\**\Cache
+ruido %LOCALAPPDATA%\**\User Data\**\Code Cache
+ruido %LOCALAPPDATA%\**\User Data\**\GPUCache
+ruido %LOCALAPPDATA%\**\User Data\**\DawnCache
+ruido %LOCALAPPDATA%\**\User Data\**\DawnGraphiteCache
+ruido %LOCALAPPDATA%\**\User Data\**\DawnWebGPUCache
+ruido %LOCALAPPDATA%\**\User Data\**\GrShaderCache
+ruido %LOCALAPPDATA%\**\User Data\**\GraphiteDawnCache
+ruido %LOCALAPPDATA%\**\User Data\**\ShaderCache
+ruido %LOCALAPPDATA%\**\User Data\**\Service Worker
+ruido %LOCALAPPDATA%\**\User Data\**\IndexedDB
+ruido %LOCALAPPDATA%\**\User Data\**\Local Storage
+ruido %LOCALAPPDATA%\**\User Data\**\Session Storage
+ruido %LOCALAPPDATA%\**\User Data\**\Sessions
+ruido %LOCALAPPDATA%\**\User Data\**\Network
+ruido %LOCALAPPDATA%\**\User Data\**\blob_storage
+ruido %LOCALAPPDATA%\**\User Data\**\shared_proto_db
+ruido %LOCALAPPDATA%\**\User Data\**\Site Characteristics Database
+ruido %LOCALAPPDATA%\**\User Data\**\Sync Data
+ruido %LOCALAPPDATA%\**\User Data\**\Feature Engagement Tracker
+ruido %LOCALAPPDATA%\**\User Data\**\optimization_guide_*
+ruido %LOCALAPPDATA%\**\User Data\**\Safe Browsing*
+ruido %LOCALAPPDATA%\**\User Data\**\Crashpad
+ruido %LOCALAPPDATA%\**\User Data\**\BrowserMetrics*
+ruido %LOCALAPPDATA%\**\User Data\**\*.pma
+ruido %LOCALAPPDATA%\**\User Data\**\segmentation_platform
+ruido %LOCALAPPDATA%\**\User Data\**\commerce_subscription_db
+ruido %LOCALAPPDATA%\**\User Data\**\discounts_db
+ruido %LOCALAPPDATA%\**\User Data\**\parcel_tracking_db
+ruido %LOCALAPPDATA%\**\User Data\**\Download Service
+ruido %LOCALAPPDATA%\**\User Data\**\WebStorage
+ruido %LOCALAPPDATA%\**\User Data\**\File System
+ruido %LOCALAPPDATA%\**\User Data\**\Storage
+ruido %LOCALAPPDATA%\**\User Data\**\Extension State
+ruido %LOCALAPPDATA%\**\User Data\**\Extension Rules
+ruido %LOCALAPPDATA%\**\User Data\**\Extension Scripts
+ruido %LOCALAPPDATA%\**\User Data\**\Local Extension Settings
+ruido %LOCALAPPDATA%\**\User Data\**\Sync Extension Settings
+ruido %LOCALAPPDATA%\**\User Data\**\Managed Extension Settings
+ruido %LOCALAPPDATA%\**\User Data\**\GCM Store
+ruido %LOCALAPPDATA%\**\User Data\**\AutofillStrikeDatabase
+ruido %LOCALAPPDATA%\**\User Data\**\BudgetDatabase
+ruido %LOCALAPPDATA%\**\User Data\**\coupon_db
+ruido %LOCALAPPDATA%\**\User Data\**\PersistentOriginTrials
+ruido %LOCALAPPDATA%\**\User Data\**\ClientCertificates
+ruido %LOCALAPPDATA%\**\User Data\**\Preferences
+ruido %LOCALAPPDATA%\**\User Data\**\Secure Preferences
+ruido %LOCALAPPDATA%\**\User Data\**\Local State
+ruido %LOCALAPPDATA%\**\User Data\**\History*
+ruido %LOCALAPPDATA%\**\User Data\**\Favicons*
+ruido %LOCALAPPDATA%\**\User Data\**\Top Sites*
+ruido %LOCALAPPDATA%\**\User Data\**\Visited Links
+ruido %LOCALAPPDATA%\**\User Data\**\Web Data*
+ruido %LOCALAPPDATA%\**\User Data\**\Login Data*
+ruido %LOCALAPPDATA%\**\User Data\**\Shortcuts*
+ruido %LOCALAPPDATA%\**\User Data\**\Network Action Predictor*
+ruido %LOCALAPPDATA%\**\User Data\**\Affiliation Database*
+ruido %LOCALAPPDATA%\**\User Data\**\DIPS*
+ruido %LOCALAPPDATA%\**\User Data\**\heavy_ad_intervention_opt_out*
+ruido %LOCALAPPDATA%\**\User Data\**\Last Browser
+ruido %LOCALAPPDATA%\**\User Data\**\Last Version
+ruido %LOCALAPPDATA%\**\User Data\**\Variations
+ruido %LOCALAPPDATA%\**\User Data\**\first_party_sets.db*
+ruido %LOCALAPPDATA%\**\User Data\**\*.ldb
+ruido %LOCALAPPDATA%\**\User Data\**\LOG
+ruido %LOCALAPPDATA%\**\User Data\**\LOG.old
+ruido %LOCALAPPDATA%\**\User Data\**\CURRENT
+ruido %LOCALAPPDATA%\**\User Data\**\MANIFEST-*
+ruido %LOCALAPPDATA%\**\User Data\**\*-journal
+ruido %LOCALAPPDATA%\**\User Data\**\*-wal
+ruido %LOCALAPPDATA%\**\User Data\**\*-shm
+ruido %LOCALAPPDATA%\**\User Data\**\TransportSecurity
+# Apps Electron (Discord, VS Code, Slack, Teams…) guardan lo mismo en AppData.
+ruido %APPDATA%\**\Cache
+ruido %APPDATA%\**\CachedData
+ruido %APPDATA%\**\Code Cache
+ruido %APPDATA%\**\GPUCache
+ruido %APPDATA%\**\DawnCache
+ruido %APPDATA%\**\DawnGraphiteCache
+ruido %APPDATA%\**\DawnWebGPUCache
+ruido %APPDATA%\**\Service Worker
+ruido %APPDATA%\**\IndexedDB
+ruido %APPDATA%\**\Local Storage
+ruido %APPDATA%\**\Session Storage
+ruido %APPDATA%\**\blob_storage
+ruido %APPDATA%\**\Network
+ruido %APPDATA%\**\Crashpad
+ruido %APPDATA%\**\Shared Dictionary
+ruido %APPDATA%\**\SharedStorage*
+ruido %APPDATA%\**\WebStorage
+ruido %APPDATA%\**\*.ldb
+ruido %APPDATA%\**\*-journal
+ruido %APPDATA%\**\*-wal
+ruido %APPDATA%\**\*-shm
+ruido %APPDATA%\**\Cookies
+ruido %APPDATA%\**\TransportSecurity
+ruido %APPDATA%\**\Network Persistent State
+ruido %APPDATA%\Code\User\workspaceStorage
+ruido %APPDATA%\Code\User\globalStorage
+ruido %APPDATA%\Cursor\User\workspaceStorage
+ruido %APPDATA%\Cursor\User\globalStorage
+# Estado de los navegadores Chromium en el registro: firmas de las
+# preferencias y contadores del actualizador.
+ruido HKCU\Software\**\PreferenceMACs
+ruido HKCU\Software\Microsoft\Edge\PrefsEnclave
+ruido HKCU\Software\Microsoft\AuthCookies
+ruido HKCU\Software\**\ClientState\** @ lastrun
+ruido HKCU\Software\**\ClientState\** @ dr
+ruido HKCU\Software\**\ClientState\** @ metricsid*
+ruido HKCU\Software\**\ClientStateMedium\** @ lastrun
+ruido HKLM\SOFTWARE\**\EdgeUpdate\ClientState\** @ lastrun
+ruido HKLM\SOFTWARE\**\Google\Update\ClientState\** @ lastrun
+ruido HKCU\Software\Microsoft\EdgeUpdate\ClientState\** @ *ping*
+ruido HKCU\Software\Microsoft\EdgeUpdate\ClientState\** @ ExperimentLabels
+ruido %LOCALAPPDATA%\Microsoft\Credentials
+# Firefox
+ruido %LOCALAPPDATA%\Mozilla\Firefox\Profiles\*\cache2
+ruido %LOCALAPPDATA%\Mozilla\Firefox\Profiles\*\startupCache
+ruido %LOCALAPPDATA%\Mozilla\Firefox\Profiles\*\thumbnails
+ruido %APPDATA%\Mozilla\Firefox\Profiles\*\*.sqlite*
+ruido %APPDATA%\Mozilla\Firefox\Profiles\*\*.jsonlz4
+ruido %APPDATA%\Mozilla\Firefox\Profiles\*\sessionstore*
+ruido %APPDATA%\Mozilla\Firefox\Profiles\*\storage
+ruido %APPDATA%\Mozilla\Firefox\Profiles\*\datareporting
+ruido %APPDATA%\Mozilla\Firefox\Profiles\*\saved-telemetry-pings
+ruido %APPDATA%\Mozilla\Firefox\Profiles\*\crashes
+ruido %APPDATA%\Mozilla\Firefox\Profiles\*\prefs.js
+ruido %APPDATA%\Mozilla\Firefox\Profiles\*\*.json
+# Cachés y cookies del navegador de Windows.
+ruido %LOCALAPPDATA%\**\EBWebView
+
+# ── Estado interno de servicios de Windows (no su definición) ──────────
+ruido HKLM\SYSTEM\CurrentControlSet\Services\W32Time\SecureTimeLimits
+ruido HKLM\SYSTEM\CurrentControlSet\Services\W32Time\Config @ LastKnownGoodTime
+ruido HKLM\SYSTEM\CurrentControlSet\Services\bam\State
+ruido HKLM\SYSTEM\CurrentControlSet\Services\dam\State
+ruido HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\** @ Lease*
+ruido HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\** @ T1
+ruido HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\** @ T2
+ruido HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\** @ Dhcp*
+ruido HKLM\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Interfaces\** @ Dhcp*
+ruido HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Epoch*
+ruido HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\RestrictedServices
+ruido HKLM\SYSTEM\CurrentControlSet\Services\NlaSvc\Parameters\Internet
+ruido HKLM\SYSTEM\CurrentControlSet\Services\iphlpsvc\Parameters\Isatap\Interfaces
+ruido HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\Probe*
+ruido HKLM\SYSTEM\CurrentControlSet\Services\WinSock2\Parameters\** @ Serial_Access_Num
+ruido HKLM\SYSTEM\CurrentControlSet\Services\*\Enum
+ruido HKLM\SYSTEM\CurrentControlSet\Services\*\State
+ruido HKLM\SYSTEM\CurrentControlSet\Services\*\Parameters\State
+ruido HKLM\SYSTEM\CurrentControlSet\Services\EventLog\**\State
+ruido HKLM\SYSTEM\CurrentControlSet\Services\WdiSystemHost
+ruido HKLM\SYSTEM\CurrentControlSet\Services\DoSvc\** @ *Time*
+ruido HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\** @ DynamicInfo
+
+# ── Actividad de apps y del sistema vista en fotos en reposo ─────────────
+ruido HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\*\HAM
+ruido HKCU\Software\Microsoft\Windows NT\CurrentVersion\HostActivityManager
+# Contabilidad de despliegue de paquetes de la Store; una instalación real
+# aparece en AppModel\Repository, que no se oculta.
+ruido HKLM\SOFTWARE\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Deployment\Package
+ruido HKLM\SOFTWARE\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Deployment\AppExtension
+ruido HKLM\SOFTWARE\Microsoft\Wbem\Tracing
+ruido HKLM\SOFTWARE\Microsoft\Wbem\CIMOM
+ruido HKLM\SOFTWARE\Microsoft\Wbem\Transports
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Fcon
+ruido HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\VFUProvider
+ruido %LOCALAPPDATA%\Packages\*\LocalState\DiagOutputDir
+ruido %LOCALAPPDATA%\Packages\*\LocalState\Logs
+ruido %LOCALAPPDATA%\Packages\Microsoft.XboxGamingOverlay_*\LocalState
+# WPS Office (Kingsoft) hace copias de seguridad de su configuración.
+ruido %APPDATA%\kingsoft\office6\kccsdkbak
+ruido HKCU\Software\kingsoft\Office\6.0\plugins\kconfigcentersdk @ backuptime
+
+# ── Tarjetas gráficas ─────────────────────────────────────────────────────
+ruido %LOCALAPPDATA%\NVIDIA\DXCache
+ruido %LOCALAPPDATA%\NVIDIA\GLCache
+ruido %LOCALAPPDATA%\NVIDIA\NvBackend
+ruido %LOCALAPPDATA%\NVIDIA Corporation
+ruido %PROGRAMDATA%\NVIDIA Corporation\**\*.log*
+ruido %PROGRAMDATA%\NVIDIA Corporation\NvTelemetry
+ruido %PROGRAMDATA%\NVIDIA Corporation\nvtopps
+ruido %PROGRAMDATA%\NVIDIA Corporation\GameSessionTelemetry
+ruido %LOCALAPPDATA%\AMD\DxCache
+ruido %LOCALAPPDATA%\AMD\DxcCache
+ruido %LOCALAPPDATA%\AMD\GLCache
+ruido %LOCALAPPDATA%\AMD\VkCache
+ruido %LOCALAPPDATA%\Intel\ShaderCache
+ruido HKCU\Software\NVIDIA Corporation\Global\NvBackend
+ruido HKLM\SOFTWARE\NVIDIA Corporation\Global\NvTelemetry
+
+# ── Cachés de herramientas de desarrollo ──────────────────────────────────
+ruido %LOCALAPPDATA%\npm-cache
+ruido %APPDATA%\npm-cache
+ruido %LOCALAPPDATA%\pip\Cache
+ruido %LOCALAPPDATA%\pip\cache
+ruido %LOCALAPPDATA%\uv\cache
+ruido %LOCALAPPDATA%\Yarn\Cache
+ruido %LOCALAPPDATA%\pnpm-cache
+ruido %LOCALAPPDATA%\pnpm\store
+ruido %LOCALAPPDATA%\NuGet\v3-cache
+ruido %LOCALAPPDATA%\NuGet\plugins-cache
+ruido %LOCALAPPDATA%\go-build
+ruido %LOCALAPPDATA%\Pub\Cache
+ruido %LOCALAPPDATA%\node-gyp\Cache
+ruido %LOCALAPPDATA%\electron\Cache
+ruido %LOCALAPPDATA%\ms-playwright\.links
+ruido %LOCALAPPDATA%\JetBrains\**\caches
+ruido %LOCALAPPDATA%\JetBrains\**\log
+ruido %LOCALAPPDATA%\Microsoft\VisualStudio\**\ComponentModelCache
+ruido %LOCALAPPDATA%\Microsoft\vscode-cpptools
+ruido %LOCALAPPDATA%\Temp
+ruido %LOCALAPPDATA%\**\Cache
+ruido %LOCALAPPDATA%\**\cache2
+ruido %LOCALAPPDATA%\**\Caches
+ruido %LOCALAPPDATA%\**\CacheStorage
+ruido %LOCALAPPDATA%\**\GPUCache
+ruido %LOCALAPPDATA%\**\Code Cache
+ruido %LOCALAPPDATA%\**\ShaderCache
+ruido %LOCALAPPDATA%\**\DXCache
+ruido %LOCALAPPDATA%\**\GLCache
+ruido %LOCALAPPDATA%\**\Crashpad
+ruido %LOCALAPPDATA%\**\CrashReports
+ruido %LOCALAPPDATA%\**\Crash Reports

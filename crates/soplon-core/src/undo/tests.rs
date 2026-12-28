@@ -193,7 +193,11 @@ fn an_installer_footprint_becomes_a_safe_plan() {
     assert!(why("UserAssist").contains("ruido"));
     assert!(why("Compartido").contains("mismo nombre"));
     assert!(why("System32\\foo.dll").contains("carpeta de Windows"));
-    assert!(why("Cache\\f_0001").contains("caché"));
+    let cache = why("Cache\\f_0001");
+    assert!(
+        cache.contains("caché") || cache.starts_with("es ruido"),
+        "{cache}"
+    );
     assert!(why("FooCarpeta").contains("queda vacía"));
     assert_eq!(p.lost.len(), 2);
     assert!(
@@ -474,5 +478,34 @@ fn reg_values_are_written_as_regedit_expects() {
     assert_eq!(
         driver_path("System32\\drivers\\x.sys", "C:\\Windows"),
         "c:\\windows\\system32\\drivers\\x.sys"
+    );
+}
+
+#[test]
+fn noise_is_never_undone_even_when_it_is_a_new_key() {
+    let a = base();
+    let mut b = base();
+    // What the program did…
+    b.key(RUN, &[("Prueba", Value::string("C:\\p\\app.exe"))]);
+    // …and what App Installer wrote on its own at the same time.
+    b.key(
+        "HKLM\\SOFTWARE\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Deployment\\Package\\*\\S-1\\{F00}",
+        &[("x", Value::dword(1))],
+    );
+    let p = plan(&a, &b).unwrap();
+    let steps: Vec<String> = p.steps.iter().map(|s| format!("{s:?}")).collect();
+    assert!(steps.iter().any(|s| s.contains("Prueba")), "{steps:#?}");
+    assert!(
+        !steps.iter().any(|s| s.contains("Deployment")),
+        "{steps:#?}"
+    );
+    assert!(p.skipped.iter().any(|s| s.why.starts_with("es ruido")));
+
+    // Without the filter the key would be in the plan.
+    let all = plan_with(&a, &b, &crate::filter::Filter::none()).unwrap();
+    assert!(
+        all.steps
+            .iter()
+            .any(|s| format!("{s:?}").contains("Deployment"))
     );
 }

@@ -1,5 +1,6 @@
 //! `soplon deshacer`, `soplon restaura` and `soplon papeleras`.
 
+use soplon_core::filter::Filter;
 use soplon_core::store::Photo;
 use soplon_core::undo::{self, Journal, Outcome, Plan};
 use std::io::{BufRead, Write};
@@ -24,7 +25,7 @@ fn confirm(question: &str) -> Result<bool, String> {
     Ok(matches!(line.trim().to_lowercase().as_str(), "si" | "sí"))
 }
 
-pub fn deshacer(args: &[String]) -> Result<(), String> {
+pub fn deshacer(args: &[String], filter: &Filter) -> Result<(), String> {
     let mut args = args.to_vec();
     let (yes, simulate) = options(&mut args);
     let Some(first) = args.first() else {
@@ -47,15 +48,21 @@ pub fn deshacer(args: &[String]) -> Result<(), String> {
             Photo::open(&tmp).map_err(|e| e.to_string())?
         }
     };
-    let result = plan_and_run(&before, &after, yes, simulate);
+    let result = plan_and_run(&before, &after, filter, yes, simulate);
     if let Some(t) = temp {
         let _ = std::fs::remove_file(t);
     }
     result
 }
 
-fn plan_and_run(before: &Photo, after: &Photo, yes: bool, simulate: bool) -> Result<(), String> {
-    let plan = undo::plan(before, after).map_err(|e| e.to_string())?;
+fn plan_and_run(
+    before: &Photo,
+    after: &Photo,
+    filter: &Filter,
+    yes: bool,
+    simulate: bool,
+) -> Result<(), String> {
+    let plan = undo::plan_with(before, after, filter).map_err(|e| e.to_string())?;
     show_plan(&plan);
     if plan.steps.is_empty() {
         println!("\nNo hay nada que deshacer.");
