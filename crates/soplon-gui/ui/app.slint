@@ -462,6 +462,7 @@ export component AppWindow inherits Window {
             // Watch: the results.
             if root.page == 0 && root.stage == 3: VerticalLayout {
                 spacing: 14px;
+                vertical-stretch: 1;
                 HorizontalLayout {
                     spacing: 10px;
                     VerticalLayout {
@@ -492,6 +493,7 @@ export component AppWindow inherits Window {
                 }
                 if root.total > 0: HorizontalLayout {
                     spacing: 16px;
+                    vertical-stretch: 1;
                     VerticalLayout {
                         width: 250px;
                         spacing: 2px;
