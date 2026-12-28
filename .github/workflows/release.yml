@@ -1,0 +1,42 @@
+name: Release
+
+# Pushing a tag such as v0.1.0 builds Soplón and publishes a GitHub release
+# with a portable zip and its SHA-256.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace
+      - run: cargo build --release -p soplon-cli -p soplon-gui
+      - name: Package
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}"
+          $dir = "soplon-$version-windows-x64"
+          New-Item -ItemType Directory $dir | Out-Null
+          Copy-Item target/release/soplon.exe, target/release/soplon-app.exe, LICENSE, README.md $dir
+          Compress-Archive -Path $dir -DestinationPath "$dir.zip"
+          # LF line ending, so `sha256sum -c` reads it on any system.
+          $hash = (Get-FileHash "$dir.zip" -Algorithm SHA256).Hash.ToLower()
+          [IO.File]::WriteAllText("$PWD/$dir.zip.sha256", "$hash  $dir.zip`n")
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = "${{ github.ref_name }}"
+          $dir = "soplon-$version-windows-x64"
+          gh release create $version "$dir.zip" "$dir.zip.sha256" --title "Soplón $version" --notes-file RELEASE_NOTES.md --verify-tag
