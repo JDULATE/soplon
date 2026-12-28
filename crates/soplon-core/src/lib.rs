@@ -19,6 +19,8 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("{0} no es una foto de Soplón")]
     NotSnapshot(String),
+    #[error("{0} es de una versión de prueba anterior de Soplón; toma la foto de nuevo")]
+    OldFormat(String),
     #[error("{0} es de una versión de Soplón más nueva; actualiza Soplón para abrirla")]
     NewerFormat(String),
     #[error("la foto {0} está dañada: {1}")]
