@@ -47,6 +47,41 @@ Para el informe completo usa `--todo`, y para JSON, `--json`. Las fotos se
 guardan en `%LOCALAPPDATA%\soplon\fotos`. Abre la terminal **como
 administrador** para que Soplón vea también las tareas programadas.
 
+## Deshacer
+
+```text
+soplon deshacer <antes> [<después>] [--simular] [--si]
+```
+
+Sin `<después>`, compara con el sistema tal como está ahora. Antes de tocar
+nada, Soplón enseña el plan en tres listas: lo que hará, lo que no tocará y
+por qué, y lo que no se puede deshacer. Solo sigue si escribes «si».
+
+- **Se deshace:** claves y valores nuevos del registro, y los valores
+  cambiados o borrados, que vuelven a su dato exacto de la foto. También los
+  servicios y drivers nuevos (se detienen y se borran con el Administrador de
+  servicios), las tareas programadas (`schtasks`), las reglas del firewall
+  (`netsh`, solo si ninguna otra regla comparte su nombre), las entradas de
+  arranque y los archivos y carpetas nuevos.
+- **Se comprueba cada paso** contra el sistema actual. Si algo cambió desde
+  la foto, no se toca.
+- **No se toca:** la base de datos de Windows Installer, el Programador de
+  tareas por dentro, el ruido de Windows (UserAssist, listas MRU…), las
+  cachés de otras aplicaciones, los servicios que ya existían y la carpeta de
+  Windows, salvo los drivers que registró el propio programa.
+- **No se puede deshacer:** los archivos que el programa modificó o borró,
+  porque las fotos no guardan su contenido.
+
+Si el programa tiene desinstalador, Soplón te lo recuerda: lo mejor es usarlo
+primero y deshacer luego lo que deje.
+
+Antes de cada paso queda una copia en `%LOCALAPPDATA%\soplon\papelera\<fecha>`.
+Los archivos se mueven allí en vez de borrarse, y hay un `diario.json` y un
+`registro.reg` con todo lo que se borró o sobrescribió del registro.
+`soplon restaura <papelera>` lo vuelve a dejar todo como estaba. Las reglas
+del firewall se restauran en el registro y se aplican al reiniciar el
+servicio del firewall o el equipo.
+
 ## Qué vigila
 
 | Zona | Dónde |
