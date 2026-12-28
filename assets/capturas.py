@@ -1,4 +1,4 @@
-"""Turns the raw snapshots the app writes in demo mode into PNG screenshots.
+r"""Turns the raw snapshots the app writes in demo mode into PNG screenshots.
 
     set SOPLON_DEMO=%TEMP%\soplon-capturas
     target\release\soplon-app.exe

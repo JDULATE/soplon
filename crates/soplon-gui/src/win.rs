@@ -83,5 +83,5 @@ pub fn launch(path: &Path) -> Option<Process> {
     info.nShow = SW_SHOWNORMAL;
     // SAFETY: `info` is filled in as the call expects.
     let ok = unsafe { ShellExecuteExW(&mut info) } != 0;
-    (ok && !info.hProcess.is_null()).then(|| Process(info.hProcess as usize))
+    (ok && !info.hProcess.is_null()).then_some(Process(info.hProcess as usize))
 }

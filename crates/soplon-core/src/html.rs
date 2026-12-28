@@ -164,9 +164,9 @@ pub fn render(r: &Report) -> String {
             h.push_str("</ul></details>");
         }
     }
-    let _ = write!(
+    let _ = writeln!(
         h,
-        "<footer>Generado por Soplón {}.</footer></main><script>{SCRIPT}</script></body></html>\n",
+        "<footer>Generado por Soplón {}.</footer></main><script>{SCRIPT}</script></body></html>",
         env!("CARGO_PKG_VERSION")
     );
     h

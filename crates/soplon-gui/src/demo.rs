@@ -165,6 +165,9 @@ fn photos() -> Vec<PhotoItem> {
     .collect()
 }
 
+/// A screen to set up, and the file name its snapshot is saved under.
+type Step = (&'static str, fn(&AppWindow));
+
 pub fn run(ui: &AppWindow, dir: PathBuf) {
     ui.set_elevated(true);
     ui.set_installer_name("FooSuite-3.1-setup.exe".into());
@@ -178,7 +181,7 @@ pub fn run(ui: &AppWindow, dir: PathBuf) {
     let _ = std::fs::create_dir_all(&dir);
     let w = ui.as_weak();
     // Each step sets a screen up, then the next one saves it.
-    let steps: Vec<(&'static str, fn(&AppWindow))> = vec![
+    let steps: Vec<Step> = vec![
         ("inicio", |_| {}),
         ("resultados", |ui| {
             show_report(ui, report());
@@ -190,12 +193,7 @@ pub fn run(ui: &AppWindow, dir: PathBuf) {
     step(w, dir, steps, 0);
 }
 
-fn step(
-    w: slint::Weak<AppWindow>,
-    dir: PathBuf,
-    steps: Vec<(&'static str, fn(&AppWindow))>,
-    i: usize,
-) {
+fn step(w: slint::Weak<AppWindow>, dir: PathBuf, steps: Vec<Step>, i: usize) {
     let Some(ui) = w.upgrade() else { return };
     if i == steps.len() {
         let _ = slint::quit_event_loop();
@@ -203,14 +201,14 @@ fn step(
     }
     (steps[i].1)(&ui);
     slint::Timer::single_shot(Duration::from_millis(700), move || {
-        if let Some(ui) = w.upgrade() {
-            if let Ok(shot) = ui.window().take_snapshot() {
-                let mut bytes = Vec::with_capacity(8 + shot.as_bytes().len());
-                bytes.extend_from_slice(&shot.width().to_le_bytes());
-                bytes.extend_from_slice(&shot.height().to_le_bytes());
-                bytes.extend_from_slice(shot.as_bytes());
-                let _ = std::fs::write(dir.join(format!("{}.rgba", steps[i].0)), bytes);
-            }
+        if let Some(ui) = w.upgrade()
+            && let Ok(shot) = ui.window().take_snapshot()
+        {
+            let mut bytes = Vec::with_capacity(8 + shot.as_bytes().len());
+            bytes.extend_from_slice(&shot.width().to_le_bytes());
+            bytes.extend_from_slice(&shot.height().to_le_bytes());
+            bytes.extend_from_slice(shot.as_bytes());
+            let _ = std::fs::write(dir.join(format!("{}.rgba", steps[i].0)), bytes);
         }
         step(w, dir, steps, i + 1);
     });
