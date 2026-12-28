@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/soplon-core", "crates/soplon-cli"]
+members = ["crates/soplon-core", "crates/soplon-cli", "crates/soplon-gui"]
 
 [workspace.package]
 version = "0.1.0"
