@@ -1,7 +1,9 @@
 //! `soplon`: the command line.
 
 use soplon_core::Meta;
-use soplon_core::report::{self, Report};
+use soplon_core::Records;
+use soplon_core::filter::Filter;
+use soplon_core::report::{self, Item, Report};
 use soplon_core::store::{self, Photo};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
@@ -18,8 +20,13 @@ Uso:
   soplon borra <foto>… | --todas         Borra fotos guardadas
 
 Opciones del informe:
-  --todo    Muestra todos los cambios (si no, hasta 10 por categoría)
-  --json    Escribe el informe en JSON
+  --todo        Muestra todos los cambios (si no, hasta 10 por categoría)
+  --ruido       Muestra también lo que parece ruido (cambios que Windows y otras apps hacen solos)
+  --sin-filtro  No aplica ninguna regla de ruido
+  --json        Escribe el informe en JSON (cada cambio lleva \"noise\": true o false)
+
+Reglas de ruido propias: %LOCALAPPDATA%\\soplon\\ruido.txt (una por línea:
+«ruido <patrón>» para ocultar, «mostrar <patrón>» para no ocultar nunca).
 
 Una foto se nombra por su ruta, su nombre (como 20261227-103105-antes) o «ultima».
 Las fotos se guardan en %LOCALAPPDATA%\\soplon\\fotos.
@@ -28,6 +35,10 @@ Como administrador se ven también las tareas programadas y algunas claves prote
 struct Flags {
     all: bool,
     json: bool,
+    /// Show noise items as well.
+    noise: bool,
+    /// Apply no noise rules at all.
+    unfiltered: bool,
 }
 
 fn main() -> ExitCode {
@@ -43,6 +54,8 @@ fn main() -> ExitCode {
     let flags = Flags {
         all: take_flag(&mut args, "--todo"),
         json: take_flag(&mut args, "--json"),
+        noise: take_flag(&mut args, "--ruido"),
+        unfiltered: take_flag(&mut args, "--sin-filtro"),
     };
     let result = match args.first().map(String::as_str) {
         None | Some("-h" | "--help" | "ayuda") => {
@@ -167,7 +180,7 @@ fn watch(program: &[String], flags: &Flags) -> Result<(), String> {
         .read_line(&mut line)
         .map_err(|e| e.to_string())?;
     let after = photo(Some("despues"))?;
-    let r = report::build(&before, &after).map_err(|e| e.to_string())?;
+    let r = make_report(&before, &after, flags)?;
     print_report(&r, flags);
     Ok(())
 }
@@ -248,14 +261,13 @@ fn compare(args: &[String], flags: &Flags) -> Result<(), String> {
             let tmp =
                 std::env::temp_dir().join(format!("soplon-ahora-{}.snap", std::process::id()));
             let taken = shoot(&tmp).and_then(|_| Photo::open(&tmp).map_err(|e| e.to_string()));
-            let report =
-                taken.and_then(|now| report::build(&before, &now).map_err(|e| e.to_string()));
+            let report = taken.and_then(|now| make_report(&before, &now, flags));
             let _ = std::fs::remove_file(&tmp);
             print_report(&report?, flags);
             return Ok(());
         }
     };
-    let r = report::build(&before, &after).map_err(|e| e.to_string())?;
+    let r = make_report(&before, &after, flags)?;
     print_report(&r, flags);
     Ok(())
 }
@@ -280,6 +292,24 @@ fn remove(args: &[String]) -> Result<(), String> {
 
 const PER_CATEGORY: usize = 10;
 
+/// The user's own noise rules: %LOCALAPPDATA%\soplon\ruido.txt.
+fn rules_file() -> PathBuf {
+    let photos = dir();
+    photos
+        .parent()
+        .map_or(photos.clone(), PathBuf::from)
+        .join("ruido.txt")
+}
+
+fn make_report(before: &dyn Records, after: &dyn Records, flags: &Flags) -> Result<Report, String> {
+    let filter = if flags.unfiltered {
+        Filter::none()
+    } else {
+        Filter::with_user_file(&rules_file())?
+    };
+    report::build_with(before, after, &filter).map_err(|e| e.to_string())
+}
+
 fn print_report(r: &Report, flags: &Flags) {
     if flags.json {
         println!(
@@ -289,51 +319,92 @@ fn print_report(r: &Report, flags: &Flags) {
         return;
     }
     let out = &mut std::io::stdout().lock();
-    let _ = render(out, r, flags.all);
+    let _ = render(out, r, flags.all, flags.noise);
 }
 
-fn render(out: &mut impl Write, r: &Report, all: bool) -> std::io::Result<()> {
+fn render(out: &mut impl Write, r: &Report, all: bool, noise: bool) -> std::io::Result<()> {
     writeln!(out)?;
     writeln!(out, "Soplón · cambios entre {} y {}", r.before, r.after)?;
-    if r.items.is_empty() {
+    let shown = r.shown().count();
+    let hidden = r.hidden();
+    if shown == 0 && (hidden == 0 || !noise) {
         writeln!(out, "\nNo cambió nada en lo que Soplón vigila.")?;
+        if hidden > 0 {
+            writeln!(out, "{}", hidden_line(hidden))?;
+        }
         return Ok(());
     }
-    let cats = r.categories();
-    let summary: Vec<String> = cats
-        .iter()
-        .map(|c| format!("{} {}", r.count(*c), c.title().to_lowercase()))
-        .collect();
-    writeln!(out, "{} cambios: {}", r.items.len(), summary.join(" · "))?;
+    if shown > 0 {
+        let cats = r.categories();
+        let summary: Vec<String> = cats
+            .iter()
+            .map(|c| format!("{} {}", r.count(*c), c.title().to_lowercase()))
+            .collect();
+        writeln!(
+            out,
+            "{}: {}",
+            report::count(shown, "cambio", "cambios"),
+            summary.join(" · ")
+        )?;
+    }
+    if hidden > 0 && !noise {
+        writeln!(out, "{}", hidden_line(hidden))?;
+    }
     if !r.admin {
         writeln!(
             out,
             "(Sin administrador: las tareas programadas no se compararon.)"
         )?;
     }
-    for c in cats {
-        let items: Vec<_> = r.items.iter().filter(|i| i.category == c).collect();
-        writeln!(out)?;
+    for c in r.categories() {
+        let items: Vec<&Item> = r.shown().filter(|i| i.category == c).collect();
         let mark = if c.important() { "■" } else { "□" };
-        writeln!(out, "{mark} {} ({})", c.title().to_uppercase(), items.len())?;
-        let shown = if all {
-            items.len()
-        } else {
-            items.len().min(PER_CATEGORY)
-        };
-        for i in &items[..shown] {
-            writeln!(out, "  {} {}", i.kind.sign(), i.summary)?;
-            for d in &i.details {
-                writeln!(out, "      {d}")?;
-            }
+        section(
+            out,
+            &format!("{mark} {}", c.title().to_uppercase()),
+            &items,
+            all,
+        )?;
+    }
+    if noise && hidden > 0 {
+        let items: Vec<&Item> = r.items.iter().filter(|i| i.noise).collect();
+        section(
+            out,
+            "· RUIDO (cambios que Windows y otras apps hacen solos)",
+            &items,
+            all,
+        )?;
+    }
+    Ok(())
+}
+
+fn hidden_line(hidden: usize) -> String {
+    format!(
+        "{} como ruido (usa --ruido para verlos).",
+        report::count(hidden, "cambio oculto", "cambios ocultos")
+    )
+}
+
+fn section(out: &mut impl Write, title: &str, items: &[&Item], all: bool) -> std::io::Result<()> {
+    writeln!(out)?;
+    writeln!(out, "{title} ({})", items.len())?;
+    let shown = if all {
+        items.len()
+    } else {
+        items.len().min(PER_CATEGORY)
+    };
+    for i in &items[..shown] {
+        writeln!(out, "  {} {}", i.kind.sign(), i.summary)?;
+        for d in &i.details {
+            writeln!(out, "      {d}")?;
         }
-        if shown < items.len() {
-            writeln!(
-                out,
-                "  … y {} más (usa --todo para verlos)",
-                items.len() - shown
-            )?;
-        }
+    }
+    if shown < items.len() {
+        writeln!(
+            out,
+            "  … y {} más (usa --todo para verlos)",
+            items.len() - shown
+        )?;
     }
     Ok(())
 }
