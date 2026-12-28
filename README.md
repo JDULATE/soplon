@@ -74,7 +74,7 @@ pueden ocultarse.
 Crea `%LOCALAPPDATA%\soplon\ruido.txt` con una regla por línea:
 
 ```text
-# Ocultar los registros de mi juego
+# Ocultar las partidas guardadas de mi juego
 ruido   %APPDATA%\MiJuego\saves
 # Una regla integrada me oculta algo que sí quiero ver
 mostrar %LOCALAPPDATA%\MiApp\logs
