@@ -17,6 +17,7 @@ use soplon_core::store::{self, Photo};
 slint::include_modules!();
 
 mod demo;
+mod undo;
 #[cfg(windows)]
 mod win;
 
@@ -35,6 +36,19 @@ struct State {
     pick_after: Option<usize>,
     /// Ticks the "Tomando la foto… N s" text while a worker runs.
     timer: Option<slint::Timer>,
+    /// The two saved photos of the comparison shown, the only ones undo
+    /// works from (never the live system).
+    compared: Option<(PathBuf, PathBuf)>,
+    /// The undo plan waiting for confirmation.
+    plan: Option<soplon_core::undo::Plan>,
+    /// The papelera of the last undo.
+    papelera: Option<PathBuf>,
+    /// Papeleras on the backups page, oldest first.
+    backups: Vec<PathBuf>,
+    /// The papelera whose restore waits for confirmation.
+    restore: Option<PathBuf>,
+    /// Screenshot mode: nothing is undone or restored.
+    demo: bool,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -55,12 +69,15 @@ fn main() -> Result<(), slint::PlatformError> {
 
     ui.set_elevated(is_admin());
     wire(&ui);
+    undo::wire(&ui);
 
     if let Some(shots) = std::env::var_os("SOPLON_DEMO") {
         // Synthetic data for screenshots: no real paths from this PC.
+        st.borrow_mut().demo = true;
         demo::run(&ui, PathBuf::from(shots));
     } else {
         refresh_photos(&ui);
+        undo::refresh_backups(&ui);
     }
     ui.run()
 }
@@ -168,7 +185,11 @@ fn wire(ui: &AppWindow) {
             s.before = None;
             s.report = None;
             s.expanded.clear();
+            s.compared = None;
+            s.plan = None;
         }
+        ui.set_undo_view(0);
+        ui.set_can_undo(false);
         ui.set_stage(0);
         ui.set_message("".into());
         ui.set_installer_status("".into());
@@ -224,8 +245,15 @@ fn wire(ui: &AppWindow) {
 
     let w = ui.as_weak();
     ui.on_page_changed(move |p| {
-        if let (Some(ui), 1) = (w.upgrade(), p) {
-            refresh_photos(&ui);
+        let Some(ui) = w.upgrade() else { return };
+        match p {
+            1 => refresh_photos(&ui),
+            3 => {
+                ui.set_backup_view(0);
+                ui.set_backup_message("".into());
+                undo::refresh_backups(&ui);
+            }
+            _ => {}
         }
     });
 
@@ -322,6 +350,7 @@ fn take(_label: &str) -> Result<PathBuf, String> {
 }
 
 fn start_ticker(ui: &AppWindow, text: &'static str) {
+    ui.set_busy_text(text.into());
     let start = Instant::now();
     let w = ui.as_weak();
     let timer = slint::Timer::default();
@@ -337,23 +366,31 @@ fn start_ticker(ui: &AppWindow, text: &'static str) {
     state().borrow_mut().timer = Some(timer);
 }
 
-/// Compares two saved photos on a worker thread and shows the result.
+/// Compares two saved photos on a worker thread and shows the result,
+/// with the same noise filter as the CLI (built-in rules and ruido.txt).
 fn compare(ui: &AppWindow, before: PathBuf, after: PathBuf) {
     ui.set_stage(1);
     ui.set_message("".into());
+    ui.set_can_undo(false);
+    state().borrow_mut().compared = None;
     start_ticker(ui, "Comparando las fotos…");
     let w = ui.as_weak();
     std::thread::spawn(move || {
         let result = (|| {
+            let filter = soplon_core::filter::Filter::user()?;
             let b = Photo::open(&before).map_err(|e| e.to_string())?;
             let a = Photo::open(&after).map_err(|e| e.to_string())?;
-            report::build(&b, &a).map_err(|e| e.to_string())
+            report::build_with(&b, &a, &filter).map_err(|e| e.to_string())
         })();
         let _ = slint::invoke_from_event_loop(move || {
             state().borrow_mut().timer = None;
             let Some(ui) = w.upgrade() else { return };
             match result {
-                Ok(r) => show_report(&ui, r),
+                Ok(r) => {
+                    show_report(&ui, r);
+                    state().borrow_mut().compared = Some((before, after));
+                    ui.set_can_undo(true);
+                }
                 Err(e) => {
                     ui.set_stage(if state().borrow().before.is_some() {
                         2
@@ -436,6 +473,7 @@ fn show_report(ui: &AppWindow, mut r: Report) {
         s.report = Some(r);
     }
     show_changes(ui);
+    ui.set_undo_view(0);
     ui.set_stage(3);
 }
 
