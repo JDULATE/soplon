@@ -8,9 +8,13 @@ programas arrancan ahora con Windows, qué tareas programadas y reglas del
 firewall son nuevas, y qué carpetas y claves del registro se crearon. Está
 escrito en Rust y no usa PowerShell, .NET ni servicios en segundo plano.
 
-> **Estado:** en desarrollo. Ya funcionan el motor, la línea de comandos, el
-> filtro de ruido, la app de escritorio, el informe HTML y la opción de
-> deshacer; falta la primera versión publicada.
+## Descargar
+
+Baja el zip de la [última versión](https://github.com/JDULATE/soplon/releases/latest),
+descomprímelo y abre `soplon-app.exe` (la app) o `soplon.exe` (la terminal).
+No se instala nada. Funciona en Windows 10 y 11 de 64 bits. El zip no está
+firmado, así que SmartScreen puede avisar la primera vez: pulsa «Más
+información» y «Ejecutar de todas formas».
 
 ## La app
 
@@ -21,7 +25,8 @@ eliges el instalador y Soplón lo abre), instalas, y pulsas **Comparar ahora**.
 Los cambios salen agrupados por categoría, con buscador y detalles al pulsar
 cada uno, y puedes guardarlos como **informe HTML** que se abre en cualquier
 navegador. En **Fotos guardadas** comparas dos fotos cualesquiera o las borras.
-Si no la abriste como administrador, te ofrece reiniciarla así.
+Si no la abriste como administrador, te ofrece reiniciarla así. Por ahora,
+deshacer solo está en la terminal.
 
 | Vigilar | Fotos guardadas |
 |---|---|
@@ -207,3 +212,8 @@ cargo test --workspace
 ## Licencia
 
 [MIT](LICENSE)
+
+La app de escritorio está hecha con [Slint](https://slint.dev), que se usa
+con su licencia gratuita para aplicaciones de escritorio.
+
+[![Hecho con Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev)

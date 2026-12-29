@@ -37,6 +37,7 @@ Reglas de ruido propias: %LOCALAPPDATA%\\soplon\\ruido.txt (una por línea:
 Opciones de deshacer y restaura:
   --simular  Solo enseña lo que haría
   --si       No pregunta (para scripts)
+  --todo     (deshacer) Enseña entera la lista de lo que no se toca
   --incluir-cambios  (deshacer) Devuelve también valores cambiados o borrados en
                      claves que ya existían, y recrea claves borradas
   --excluir <texto>  (restaura) Deja fuera lo que contenga ese texto; se puede repetir
@@ -97,7 +98,7 @@ fn main() -> ExitCode {
         Some("compara") => compare(&args[1..], &flags),
         Some("borra") => remove(&args[1..]),
         Some("deshacer") => {
-            noise_filter(flags.unfiltered).and_then(|f| undo::deshacer(&args[1..], &f))
+            noise_filter(flags.unfiltered).and_then(|f| undo::deshacer(&args[1..], &f, flags.all))
         }
         Some("restaura") => undo::restaura(&args[1..]),
         Some("papeleras") => undo::papeleras(),

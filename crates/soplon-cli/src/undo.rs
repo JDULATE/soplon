@@ -25,7 +25,7 @@ fn confirm(question: &str) -> Result<bool, String> {
     Ok(matches!(line.trim().to_lowercase().as_str(), "si" | "sí"))
 }
 
-pub fn deshacer(args: &[String], filter: &Filter) -> Result<(), String> {
+pub fn deshacer(args: &[String], filter: &Filter, all: bool) -> Result<(), String> {
     let mut args = args.to_vec();
     let (yes, simulate) = options(&mut args);
     let incluir = crate::take_flag(&mut args, "--incluir-cambios");
@@ -37,7 +37,7 @@ pub fn deshacer(args: &[String], filter: &Filter) -> Result<(), String> {
     };
     let before = Photo::open(&crate::resolve(first)?).map_err(|e| e.to_string())?;
     let after = Photo::open(&crate::resolve(second)?).map_err(|e| e.to_string())?;
-    plan_and_run(&before, &after, filter, incluir, yes, simulate)
+    plan_and_run(&before, &after, filter, incluir, all, yes, simulate)
 }
 
 fn plan_and_run(
@@ -45,12 +45,13 @@ fn plan_and_run(
     after: &Photo,
     filter: &Filter,
     incluir: bool,
+    all: bool,
     yes: bool,
     simulate: bool,
 ) -> Result<(), String> {
     let plan =
         undo::plan_with_options(before, after, filter, incluir).map_err(|e| e.to_string())?;
-    show_plan(&plan);
+    show_plan(&plan, all);
     if plan.steps.is_empty() {
         println!("\nNo hay nada que deshacer.");
         return Ok(());
@@ -88,7 +89,10 @@ fn run(_: &Plan) -> Result<(), String> {
     Err("solo funciona en Windows".into())
 }
 
-fn show_plan(p: &Plan) {
+/// How many skipped items of each reason the plan lists without `--todo`.
+const SKIPPED_SHOWN: usize = 5;
+
+fn show_plan(p: &Plan, all: bool) {
     println!(
         "\nSoplón · deshacer los cambios entre {} y {}",
         p.before, p.after
@@ -103,8 +107,30 @@ fn show_plan(p: &Plan) {
     }
     if !p.skipped.is_empty() {
         println!("\nNO SE TOCARÁ ({})", p.skipped.len());
+        // Grouped by reason: noise alone can be thousands of cache files.
+        let mut reasons: Vec<&str> = Vec::new();
         for s in &p.skipped {
-            println!("  - {}\n      {}", s.what, s.why);
+            if !reasons.contains(&s.why.as_str()) {
+                reasons.push(&s.why);
+            }
+        }
+        for why in reasons {
+            let same: Vec<_> = p.skipped.iter().filter(|s| s.why == why).collect();
+            let shown = if all {
+                same.len()
+            } else {
+                same.len().min(SKIPPED_SHOWN)
+            };
+            for s in &same[..shown] {
+                println!("  - {}", s.what);
+            }
+            if shown < same.len() {
+                println!("  … y {} más", same.len() - shown);
+            }
+            println!("      {why}");
+        }
+        if !all && p.skipped.len() > SKIPPED_SHOWN {
+            println!("  (--todo enseña la lista entera)");
         }
     }
     if !p.lost.is_empty() {
