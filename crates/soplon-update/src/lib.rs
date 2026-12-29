@@ -28,12 +28,26 @@ pub const MAX_ZIP: u64 = 100 * 1024 * 1024;
 /// Largest API answer or `.sha256` file accepted.
 const MAX_SMALL: u64 = 1024 * 1024;
 
+/// The message for an HTTP error, friendlier for the usual ones.
+fn status_message(status: u32, url: &str) -> String {
+    match status {
+        403 | 429 => "GitHub limita cuántas veces se puede consultar sin cuenta; \
+                      espera unos minutos y vuelve a intentarlo"
+            .into(),
+        404 => format!("GitHub no encontró {url}; puede que la versión se haya retirado"),
+        500..=599 => {
+            format!("GitHub tiene un problema ahora mismo (código {status}); prueba más tarde")
+        }
+        _ => format!("GitHub respondió con el código {status} al pedir {url}"),
+    }
+}
+
 /// What can go wrong; the messages are meant for the person.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("no se pudo conectar con GitHub: {0}")]
     Network(String),
-    #[error("GitHub respondió con el código {status} al pedir {url}")]
+    #[error("{}", status_message(*status, url))]
     Status { status: u32, url: String },
     #[error("GitHub redirigió a una dirección no esperada ({0}); se cancela")]
     Redirect(String),
@@ -287,6 +301,20 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::collections::HashMap;
+
+    #[test]
+    fn rate_limit_has_a_friendly_message() {
+        let e = Error::Status {
+            status: 429,
+            url: "https://api.github.com/x".into(),
+        };
+        assert!(e.to_string().contains("espera unos minutos"), "{e}");
+        let e = Error::Status {
+            status: 418,
+            url: "u".into(),
+        };
+        assert!(e.to_string().contains("418"), "{e}");
+    }
 
     #[test]
     fn versions_compare_as_numbers() {
