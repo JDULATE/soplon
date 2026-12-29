@@ -69,6 +69,23 @@ como página web, `--html informe.html`. Las fotos se
 guardan en `%LOCALAPPDATA%\soplon\fotos`. Abre la terminal **como
 administrador** para que Soplón vea también las tareas programadas.
 
+## Actualizar
+
+Soplón solo se conecta a internet cuando tú se lo pides; nunca al arrancar ni
+en segundo plano.
+
+```text
+soplon actualiza --comprobar   # solo dice si hay una versión nueva y qué trae
+soplon actualiza               # la descarga e instala, después de preguntar
+```
+
+`soplon actualiza` pregunta a GitHub por la última versión, descarga su zip y
+el `.sha256`, comprueba que la huella SHA-256 coincide y cambia `soplon.exe` y
+`soplon-app.exe` en la carpeta donde están. Si algo no cuadra, no toca nada.
+Las versiones anteriores quedan como `.old` y se borran solas la próxima vez
+que abres Soplón. Si lo tienes en Archivos de programa, hace falta abrir la
+terminal como administrador. Con `--si` no pregunta.
+
 ## Deshacer
 
 ```text

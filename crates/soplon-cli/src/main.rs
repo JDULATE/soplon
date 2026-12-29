@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 mod undo;
+mod update;
 
 const HELP: &str = "\
 Soplón — te cuenta qué le hizo un programa a tu Windows
@@ -23,6 +24,7 @@ Uso:
   soplon deshacer <antes> <después>      Deshace lo que instaló el programa entre las dos fotos
   soplon restaura <papelera>|ultima      Vuelve a dejar lo que se deshizo (--excluir <texto>)
   soplon papeleras                       Lista las copias de seguridad de cada deshacer
+  soplon actualiza [--comprobar] [--si]  Busca en GitHub una versión nueva y la instala
 
 Opciones del informe:
   --todo        Muestra todos los cambios (si no, hasta 10 por categoría)
@@ -45,6 +47,10 @@ Opciones de deshacer y restaura:
 Restaura solo devuelve lo que sigue como lo dejó el deshacer: lo que cambió
 después no se toca. Si queda algo, se puede volver a ejecutar.
 
+Soplón solo se conecta a internet con «soplon actualiza» (o el botón de la app):
+--comprobar solo dice si hay versión nueva; sin él, la descarga, comprueba su
+SHA-256 y cambia los ejecutables, después de preguntar (salvo con --si).
+
 Una foto se nombra por su ruta, su nombre (como 20261227-103105-antes) o «ultima».
 Las fotos se guardan en %LOCALAPPDATA%\\soplon\\fotos.
 Como administrador se ven también las tareas programadas y algunas claves protegidas.";
@@ -60,6 +66,8 @@ struct Flags {
 }
 
 fn main() -> ExitCode {
+    // Leftovers of a previous update; local, no network.
+    soplon_update::cleanup_old();
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     // Everything after "--" belongs to the program being watched.
     let program: Vec<String> = match args.iter().position(|a| a == "--") {
@@ -102,6 +110,7 @@ fn main() -> ExitCode {
         }
         Some("restaura") => undo::restaura(&args[1..]),
         Some("papeleras") => undo::papeleras(),
+        Some("actualiza") => update::actualiza(&args[1..]),
         Some(other) => Err(format!(
             "no conozco la orden «{other}». Prueba: soplon --help"
         )),

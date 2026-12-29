@@ -14,7 +14,7 @@ fn options(args: &mut Vec<String>) -> (bool, bool) {
     )
 }
 
-fn confirm(question: &str) -> Result<bool, String> {
+pub(crate) fn confirm(question: &str) -> Result<bool, String> {
     print!("{question} Escribe «si» para continuar: ");
     let _ = std::io::stdout().flush();
     let mut line = String::new();
