@@ -28,7 +28,7 @@
   "description": "Compara fotos de Windows antes y después de instalar un programa, enseña lo que cambió y lo deshace.",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "Windows 10, Windows 11",
-  "softwareVersion": "0.1.0",
+  "softwareVersion": "0.2.0",
   "license": "https://opensource.org/licenses/MIT",
   "url": "https://jdulate.github.io/soplon/",
   "downloadUrl": "https://github.com/JDULATE/soplon/releases/latest",
@@ -166,7 +166,7 @@
 
   <section id="deshacer">
     <h2>Y lo deshace, con cuidado</h2>
-    <p class="sub">Antes de tocar nada te enseña el plan. Solo sigue si escribes «si».</p>
+    <p class="sub">Desde la app o la terminal. Antes de tocar nada te enseña el plan, y no cambia nada hasta que lo confirmas.</p>
     <div class="grid">
       <div class="card"><h3>Solo lo del programa</h3><p>Por defecto deshace lo que el programa añadió y lo que tocó en sus servicios, tareas, reglas, arranque y Program Files. Nada más.</p></div>
       <div class="card"><h3>Comprueba cada paso</h3><p>Si algo cambió desde la foto, no lo toca. Nunca compara con el sistema en vivo.</p></div>
@@ -195,6 +195,8 @@ Soplón · cambios entre 2026-12-27 10:31:05 y 2026-12-27 10:33:40
   <span class="p">+ Se añade al arranque: Foo</span>
       Ejecuta: "C:\Program Files\Foo\tray.exe --min"</pre>
     <div class="gallery">
+      <figure><img src="deshacer.png" alt="Plan para deshacer una instalación" width="1040" height="700" loading="lazy"><figcaption>El plan de deshacer, antes de tocar nada</figcaption></figure>
+      <figure><img src="copias.png" alt="Copias de seguridad de cada deshacer" width="1040" height="700" loading="lazy"><figcaption>Cada deshacer guarda una copia para restaurar</figcaption></figure>
       <figure><img src="inicio.png" alt="Pasos para vigilar una instalación" width="1040" height="700" loading="lazy"><figcaption>Vigilar una instalación en tres pasos</figcaption></figure>
       <figure><img src="fotos.png" alt="Lista de fotos guardadas" width="1040" height="700" loading="lazy"><figcaption>Compara dos fotos cualesquiera</figcaption></figure>
     </div>
@@ -220,7 +222,8 @@ Soplón · cambios entre 2026-12-27 10:31:05 y 2026-12-27 10:33:40
     <details><summary>¿Es como Regshot?</summary><p>La idea es la misma: foto antes, foto después y comparar. Soplón además agrupa los cambios por lo que significan, oculta el ruido de Windows, tiene app e informe HTML, y puede deshacer lo que instaló el programa.</p></details>
     <details><summary>¿Hace falta abrirlo como administrador?</summary><p>No, pero como administrador ve también las tareas programadas y algunas claves protegidas, y puede deshacer servicios, tareas y reglas del firewall.</p></details>
     <details><summary>Windows SmartScreen me avisa, ¿es normal?</summary><p>Sí: el ejecutable no está firmado. Pulsa «Más información» y «Ejecutar de todas formas». Puedes comprobar el zip con su archivo <code>.sha256</code>.</p></details>
-    <details><summary>¿Envía algo a internet?</summary><p>No. Soplón no tiene telemetría ni se conecta a nada. Las fotos se guardan en <code>%LOCALAPPDATA%\soplon</code>.</p></details>
+    <details><summary>¿Envía algo a internet?</summary><p>No. Soplón no tiene telemetría. Solo se conecta a GitHub cuando pulsas «Buscar actualizaciones» (o usas <code>soplon actualiza</code>), y antes de instalar una versión nueva comprueba su SHA-256. Las fotos se guardan en <code>%LOCALAPPDATA%\soplon</code>.</p></details>
+    <details><summary>¿Cómo lo actualizo?</summary><p>En la app, «Acerca de → Buscar actualizaciones». Descarga la versión nueva, comprueba que es la original y cambia los dos <code>.exe</code>; si algo falla, deja los de antes.</p></details>
     <details><summary>¿Qué no puede deshacer?</summary><p>Los archivos que el programa modificó o borró, porque las fotos no guardan su contenido. Si el programa tiene desinstalador, Soplón te recomienda usarlo primero.</p></details>
   </section>
 
