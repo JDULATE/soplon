@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="google-site-verification" content="IGQ29TaozauSGRwhmilRW0JJQIs9cWhagjUWXzz7d8M">
+<title>Soplón — qué le hizo un programa a tu Windows (alternativa moderna a Regshot)</title>
+<meta name="description" content="Soplón toma una foto de Windows antes y después de instalar un programa y te dice qué cambió: servicios, arranque, tareas, firewall, registro y archivos. Y lo deshace. Gratis, código abierto y en Rust.">
+<link rel="canonical" href="https://jdulate.github.io/soplon/">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#111417">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="es_ES">
+<meta property="og:site_name" content="Soplón">
+<meta property="og:title" content="Soplón — qué le hizo un programa a tu Windows">
+<meta property="og:description" content="Foto antes, foto después, lo que cambió y deshacer. Gratis, código abierto y en Rust.">
+<meta property="og:url" content="https://jdulate.github.io/soplon/">
+<meta property="og:image" content="https://jdulate.github.io/soplon/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Soplón",
+  "description": "Compara fotos de Windows antes y después de instalar un programa, enseña lo que cambió y lo deshace.",
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "Windows 10, Windows 11",
+  "softwareVersion": "0.1.0",
+  "license": "https://opensource.org/licenses/MIT",
+  "url": "https://jdulate.github.io/soplon/",
+  "downloadUrl": "https://github.com/JDULATE/soplon/releases/latest",
+  "codeRepository": "https://github.com/JDULATE/soplon",
+  "image": "https://jdulate.github.io/soplon/og.png",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
+<style>
+  :root {
+    --bg: #111417; --panel: #171b1f; --card: #1b1f24; --border: #2a3038;
+    --text: #e8eaed; --muted: #9aa4ae; --accent: #26b2a0; --add: #4fcf8b;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+  nav { display: flex; align-items: center; gap: 12px; padding: 18px 0; }
+  nav img { width: 30px; height: 30px; }
+  nav .brand { font-weight: 700; font-size: 19px; color: var(--text); }
+  nav .links { margin-left: auto; display: flex; gap: 22px; font-size: 14px; }
+  nav .links a { color: var(--muted); }
+  nav .links a:hover { color: var(--text); text-decoration: none; }
+  @media (max-width: 600px) { nav .links { display: none; } }
+
+  .hero { text-align: center; padding: 56px 0 28px; position: relative; }
+  .hero::before {
+    content: ""; position: absolute; inset: -80px 0 auto; height: 520px; z-index: -1;
+    background: radial-gradient(closest-side, rgba(38,178,160,.18), transparent 70%);
+  }
+  .hero img.logo { width: 96px; height: 96px; filter: drop-shadow(0 8px 30px rgba(38,178,160,.35)); }
+  h1 { font-size: clamp(36px, 6vw, 58px); line-height: 1.08; margin: 18px 0 14px; letter-spacing: -1px; }
+  h1 span { color: var(--accent); }
+  .lead { color: var(--muted); font-size: 19px; max-width: 660px; margin: 0 auto 30px; }
+  .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; padding: 13px 24px; border-radius: 10px;
+    font-weight: 600; font-size: 15px; border: 1px solid var(--border); color: var(--text); background: var(--card);
+  }
+  .btn:hover { text-decoration: none; background: #232830; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #07201c; }
+  .btn.primary:hover { background: #33c4b1; }
+  .meta { color: var(--muted); font-size: 13px; margin-top: 14px; }
+  .shot { margin: 44px auto 0; max-width: 960px; }
+  .shot img, .gallery img {
+    width: 100%; height: auto; display: block; border-radius: 12px; border: 1px solid var(--border);
+    box-shadow: 0 30px 80px rgba(0,0,0,.55);
+  }
+
+  section { padding: 72px 0 8px; }
+  h2 { font-size: 30px; margin: 0 0 8px; letter-spacing: -.5px; }
+  .sub { color: var(--muted); margin: 0 0 30px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+  .card h3 { margin: 0 0 6px; font-size: 16px; }
+  .card p { margin: 0; color: var(--muted); font-size: 14px; }
+
+  .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
+  @media (max-width: 760px) { .gallery { grid-template-columns: 1fr; } }
+  .gallery figure { margin: 0; }
+  .gallery figcaption { color: var(--muted); font-size: 13px; margin-top: 8px; text-align: center; }
+
+  ol.steps { counter-reset: s; list-style: none; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+  ol.steps li { counter-increment: s; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px 20px 20px 62px; position: relative; color: var(--muted); font-size: 14px; }
+  ol.steps li::before {
+    content: counter(s); position: absolute; left: 20px; top: 18px; width: 28px; height: 28px; border-radius: 50%;
+    background: rgba(38,178,160,.15); color: var(--accent); font-weight: 700; display: grid; place-items: center;
+  }
+  ol.steps b { color: var(--text); display: block; margin-bottom: 2px; }
+  code { background: #0b0d0f; border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; font-size: 13px; }
+  pre { background: #0b0d0f; border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; overflow-x: auto; font-size: 13px; line-height: 1.55; color: #cfd5db; }
+  pre .h { color: var(--accent); font-weight: 700; }
+  pre .p { color: var(--add); }
+
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; font-size: 15px; }
+  th, td { padding: 13px 18px; text-align: left; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  tr:last-child td { border-bottom: 0; }
+  .table-wrap { overflow-x: auto; }
+
+  details { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px; margin-bottom: 10px; }
+  summary { cursor: pointer; font-weight: 600; }
+  details p { color: var(--muted); margin: 10px 0 0; font-size: 15px; }
+
+  footer { border-top: 1px solid var(--border); margin-top: 80px; padding: 28px 0 40px; color: var(--muted); font-size: 14px; }
+  footer .row { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+  footer img.slint { height: 44px; width: auto; display: block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <img src="logo.png" alt="">
+    <span class="brand">Soplón</span>
+    <div class="links">
+      <a href="#que-hace">Qué hace</a>
+      <a href="#deshacer">Deshacer</a>
+      <a href="#como">Cómo se usa</a>
+      <a href="#preguntas">Preguntas</a>
+      <a href="https://github.com/JDULATE/soplon">GitHub</a>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <img class="logo" src="logo.png" alt="Logo de Soplón: un bocadillo con un ojo">
+    <h1>Qué le hizo un programa<br>a tu <span>Windows</span></h1>
+    <p class="lead">Soplón toma una foto del sistema antes de instalar algo y otra después, y te cuenta lo que cambió: servicios, arranque, tareas, firewall, registro y archivos. Si no te gusta, lo deshace.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/JDULATE/soplon/releases/latest">Descargar para Windows</a>
+      <a class="btn" href="https://github.com/JDULATE/soplon">Ver el código</a>
+    </div>
+    <p class="meta">Gratis y de código abierto (MIT) · Windows 10 y 11 de 64 bits · No se instala</p>
+    <div class="shot">
+      <img src="resultados.png" alt="Soplón enseña los cambios de una instalación agrupados por categoría" width="1040" height="700">
+    </div>
+  </header>
+
+  <section id="que-hace">
+    <h2>Lo que un instalador no te cuenta</h2>
+    <p class="sub">Soplón agrupa los cambios por lo que significan, con lo importante primero.</p>
+    <div class="grid">
+      <div class="card"><h3>Servicios y drivers</h3><p>Qué servicios aparecieron, qué ejecutan y cómo arrancan.</p></div>
+      <div class="card"><h3>Arranque con Windows</h3><p>Run, RunOnce y StartupApproved: lo que ahora se abre solo al iniciar sesión.</p></div>
+      <div class="card"><h3>Tareas y firewall</h3><p>Tareas programadas nuevas y reglas del firewall que abren o bloquean puertos.</p></div>
+      <div class="card"><h3>Registro y archivos</h3><p>Claves, valores, Program Files, ProgramData y AppData. Una carpeta nueva sale una vez, con lo que contiene contado.</p></div>
+      <div class="card"><h3>Sin ruido</h3><p>Oculta lo que Windows y tus apps cambian solos: cachés, telemetría, contadores. Y puedes añadir tus reglas.</p></div>
+      <div class="card"><h3>Informe HTML</h3><p>Una sola página, sin archivos externos, con buscador y tema claro y oscuro, para guardarla o compartirla.</p></div>
+    </div>
+  </section>
+
+  <section id="deshacer">
+    <h2>Y lo deshace, con cuidado</h2>
+    <p class="sub">Antes de tocar nada te enseña el plan. Solo sigue si escribes «si».</p>
+    <div class="grid">
+      <div class="card"><h3>Solo lo del programa</h3><p>Por defecto deshace lo que el programa añadió y lo que tocó en sus servicios, tareas, reglas, arranque y Program Files. Nada más.</p></div>
+      <div class="card"><h3>Comprueba cada paso</h3><p>Si algo cambió desde la foto, no lo toca. Nunca compara con el sistema en vivo.</p></div>
+      <div class="card"><h3>Copia de todo</h3><p>Los archivos van a una papelera, y el registro se guarda en un <code>.reg</code>. <code>soplon restaura</code> lo deja como estaba.</p></div>
+    </div>
+  </section>
+
+  <section id="como">
+    <h2>Cómo se usa</h2>
+    <p class="sub">Con la app o desde la terminal.</p>
+    <ol class="steps">
+      <li><b>Foto de antes</b>Abre <code>soplon-app.exe</code> como administrador y pulsa «Tomar foto de antes». Tarda unos 6 segundos.</li>
+      <li><b>Instala</b>Elige el instalador desde la app o ábrelo tú, como siempre.</li>
+      <li><b>Compara</b>Pulsa «Comparar ahora» y mira lo que cambió, o guárdalo como informe HTML.</li>
+    </ol>
+<pre><span class="h">&gt; soplon vigila -- C:\Descargas\instalador.exe</span>
+
+Soplón · cambios entre 2026-12-27 10:31:05 y 2026-12-27 10:33:40
+
+■ SERVICIOS Y DRIVERS (1)
+  <span class="p">+ Servicio nuevo: FooUpdate</span>
+      Ejecuta: "C:\Program Files\Foo\update.exe"
+      Inicio: automático
+
+■ ARRANQUE CON WINDOWS (1)
+  <span class="p">+ Se añade al arranque: Foo</span>
+      Ejecuta: "C:\Program Files\Foo\tray.exe --min"</pre>
+    <div class="gallery">
+      <figure><img src="inicio.png" alt="Pasos para vigilar una instalación" width="1040" height="700" loading="lazy"><figcaption>Vigilar una instalación en tres pasos</figcaption></figure>
+      <figure><img src="fotos.png" alt="Lista de fotos guardadas" width="1040" height="700" loading="lazy"><figcaption>Compara dos fotos cualesquiera</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Ligero de verdad</h2>
+    <p class="sub">Medido en un PC con 571.000 claves, 900.000 valores y 893.000 archivos.</p>
+    <div class="table-wrap">
+      <table>
+        <tr><th>Medida</th><th>Soplón</th></tr>
+        <tr><td>Foto completa</td><td>~6 s</td></tr>
+        <tr><td>Memoria al tomar una foto</td><td>~28 MB</td></tr>
+        <tr><td>Memoria al comparar</td><td>~46 MB</td></tr>
+        <tr><td>App en reposo</td><td>~24 MB</td></tr>
+        <tr><td>Disco por foto</td><td>~53 MB</td></tr>
+      </table>
+    </div>
+  </section>
+
+  <section id="preguntas">
+    <h2>Preguntas</h2>
+    <details><summary>¿Es como Regshot?</summary><p>La idea es la misma: foto antes, foto después y comparar. Soplón además agrupa los cambios por lo que significan, oculta el ruido de Windows, tiene app e informe HTML, y puede deshacer lo que instaló el programa.</p></details>
+    <details><summary>¿Hace falta abrirlo como administrador?</summary><p>No, pero como administrador ve también las tareas programadas y algunas claves protegidas, y puede deshacer servicios, tareas y reglas del firewall.</p></details>
+    <details><summary>Windows SmartScreen me avisa, ¿es normal?</summary><p>Sí: el ejecutable no está firmado. Pulsa «Más información» y «Ejecutar de todas formas». Puedes comprobar el zip con su archivo <code>.sha256</code>.</p></details>
+    <details><summary>¿Envía algo a internet?</summary><p>No. Soplón no tiene telemetría ni se conecta a nada. Las fotos se guardan en <code>%LOCALAPPDATA%\soplon</code>.</p></details>
+    <details><summary>¿Qué no puede deshacer?</summary><p>Los archivos que el programa modificó o borró, porque las fotos no guardan su contenido. Si el programa tiene desinstalador, Soplón te recomienda usarlo primero.</p></details>
+  </section>
+
+  <footer>
+    <div class="row">
+      <span>Soplón · licencia MIT · <a href="https://github.com/JDULATE/soplon">código en GitHub</a></span>
+      <a href="https://slint.dev" title="Hecho con Slint"><img class="slint" src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png" alt="Hecho con Slint"></a>
+    </div>
+  </footer>
+</div>
+</body>
+</html>
