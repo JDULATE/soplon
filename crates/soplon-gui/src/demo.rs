@@ -403,6 +403,14 @@ pub fn run(ui: &AppWindow, dir: PathBuf) {
             undo::show_restore_plan(ui, &journal(), None)
         }),
         ("acerca", |ui| ui.set_page(2)),
+        ("actualizar", |ui| {
+            ui.set_page(2);
+            ui.set_update_text(
+                "Hay una versión nueva: v9.9.9.\n\nDeshacer desde la app y actualizaciones manuales."
+                    .into(),
+            );
+            ui.set_update_offer("Instalar v9.9.9".into());
+        }),
     ];
     step(w, dir, steps, 0);
 }

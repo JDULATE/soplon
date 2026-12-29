@@ -18,6 +18,7 @@ slint::include_modules!();
 
 mod demo;
 mod undo;
+mod update;
 #[cfg(windows)]
 mod win;
 
@@ -62,6 +63,8 @@ fn state() -> Shared {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    // Leftovers of an earlier update (local only, no network).
+    soplon_update::cleanup_old();
     let ui = AppWindow::new()?;
     ui.set_version(env!("CARGO_PKG_VERSION").into());
     let st: Shared = Rc::new(RefCell::new(State::default()));
@@ -70,6 +73,7 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_elevated(is_admin());
     wire(&ui);
     undo::wire(&ui);
+    update::wire(&ui);
 
     if let Some(shots) = std::env::var_os("SOPLON_DEMO") {
         // Synthetic data for screenshots: no real paths from this PC.

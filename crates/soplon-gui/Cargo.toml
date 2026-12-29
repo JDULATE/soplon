@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 soplon-core.workspace = true
+soplon-update.workspace = true
 # Software renderer only: opens fast and keeps memory low (no GPU driver).
 slint = { version = "1.19", default-features = false, features = [
     "std",

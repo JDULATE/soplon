@@ -497,6 +497,14 @@ export component AppWindow inherits Window {
     in property <string> backup-message;
 
     callback restart-elevated();
+    // Updates: only when the person presses the button.
+    in property <string> update-text;
+    in property <bool> update-busy;
+    in property <string> update-offer;
+    in property <bool> update-done;
+    callback check-update();
+    callback install-update();
+    callback restart-app();
     callback take-before();
     callback choose-installer();
     callback clear-installer();
@@ -900,6 +908,45 @@ export component AppWindow inherits Window {
                             wrap: word-wrap;
                         }
                         Text { text: "Software libre con licencia MIT · github.com/JDULATE/soplon"; color: Palette.muted; font-size: 13px; }
+                    }
+                }
+                Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 10px;
+                        Text { text: "Actualizaciones"; color: Palette.text; font-size: 15px; font-weight: 700; }
+                        Text {
+                            text: "Soplón solo se conecta a internet cuando pulsas este botón: consulta la última versión en GitHub y, si la instalas, comprueba su SHA-256 antes de cambiar nada.";
+                            color: Palette.muted;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                        if root.update-text != "": Text {
+                            text: root.update-text;
+                            color: Palette.text;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            if root.update-busy: Spinner { indeterminate: true; width: 28px; height: 28px; }
+                            if !root.update-done && root.update-offer == "": ActionButton {
+                                text: "Buscar actualizaciones";
+                                primary: false;
+                                enabled: !root.update-busy;
+                                clicked => { root.check-update(); }
+                            }
+                            if !root.update-done && root.update-offer != "": ActionButton {
+                                text: root.update-offer;
+                                enabled: !root.update-busy;
+                                clicked => { root.install-update(); }
+                            }
+                            if root.update-done: ActionButton {
+                                text: "Reiniciar Soplón";
+                                clicked => { root.restart-app(); }
+                            }
+                        }
                     }
                 }
                 Card {
