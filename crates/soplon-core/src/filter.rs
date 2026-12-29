@@ -56,6 +56,15 @@ pub struct Filter {
     rules: Vec<Rule>,
 }
 
+/// The user's own noise rules: `ruido.txt` next to the photos folder.
+pub fn user_file() -> std::path::PathBuf {
+    let photos = crate::store::default_dir();
+    photos
+        .parent()
+        .map_or(photos.clone(), std::path::Path::to_path_buf)
+        .join("ruido.txt")
+}
+
 impl Filter {
     /// No rules: nothing is noise.
     pub fn none() -> Filter {
@@ -128,6 +137,12 @@ impl Filter {
             Err(e) => return Err(format!("{}: {e}", path.display())),
         }
         Ok(f)
+    }
+
+    /// The built-in rules plus the user's own in [`user_file`]: what the
+    /// CLI and the app use unless told not to filter.
+    pub fn user() -> Result<Filter, String> {
+        Filter::with_user_file(&user_file())
     }
 
     /// Resolves placeholders against the folders of the photos compared.
@@ -307,6 +322,13 @@ fn glob(pat: &str, s: &str) -> bool {
 mod tests {
     use super::*;
     use crate::model::{Root, Value};
+
+    #[test]
+    fn the_user_file_sits_next_to_the_photos_folder() {
+        let f = user_file();
+        assert_eq!(f.file_name().unwrap(), "ruido.txt");
+        assert_eq!(f.parent(), crate::store::default_dir().parent());
+    }
 
     fn meta() -> Meta {
         let root = |kind, path: &str, shallow| Root {

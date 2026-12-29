@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/soplon-core", "crates/soplon-cli", "crates/soplon-gui"]
+members = ["crates/soplon-core", "crates/soplon-cli", "crates/soplon-gui", "crates/soplon-update"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/JDULATE/soplon"
@@ -11,6 +11,7 @@ rust-version = "1.88"
 
 [workspace.dependencies]
 soplon-core = { path = "crates/soplon-core" }
+soplon-update = { path = "crates/soplon-update" }
 
 [profile.release]
 lto = true

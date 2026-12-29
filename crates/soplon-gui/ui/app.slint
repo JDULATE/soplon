@@ -1,4 +1,4 @@
-import { AboutSlint, LineEdit, ListView, Spinner } from "std-widgets.slint";
+import { AboutSlint, CheckBox, LineEdit, ListView, Spinner } from "std-widgets.slint";
 
 export struct CategoryItem {
     title: string,
@@ -26,6 +26,26 @@ export struct PhotoItem {
     size: string,
     // 0 none, 1 chosen as "before", 2 chosen as "after"
     role: int,
+}
+
+// A line of an undo or restore plan, or of how one went.
+export struct Line {
+    // 0 heading, 1 to do, 2 left alone, 3 note, 4 cannot be undone,
+    // 5 advice, 6 done, 7 failed
+    kind: int,
+    text: string,
+    // Why, shown muted after the text.
+    note: string,
+    admin: bool,
+}
+
+export struct BackupItem {
+    index: int,
+    name: string,
+    created: string,
+    detail: string,
+    // Nothing left to put back (or it cannot be read).
+    closed: bool,
 }
 
 global Palette {
@@ -105,7 +125,8 @@ component NavItem inherits Rectangle {
     in property <bool> selected;
     in property <bool> important;
     callback clicked;
-    height: 32px;
+    // Long category names wrap instead of being cut.
+    height: max(32px, row.preferred-height);
     border-radius: 7px;
     background: selected ? Palette.accent.transparentize(0.85) : touch.has-hover ? Palette.card : transparent;
     accessible-role: button;
@@ -115,9 +136,11 @@ component NavItem inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
-    HorizontalLayout {
+    row := HorizontalLayout {
         padding-left: 12px;
         padding-right: 12px;
+        padding-top: 7px;
+        padding-bottom: 7px;
         spacing: 8px;
         if root.important: Rectangle {
             width: 6px;
@@ -131,7 +154,7 @@ component NavItem inherits Rectangle {
             color: root.selected ? Palette.accent : Palette.text;
             vertical-alignment: center;
             font-size: 13px;
-            overflow: elide;
+            wrap: word-wrap;
             horizontal-stretch: 1;
         }
         if root.count >= 0: Text {
@@ -276,6 +299,146 @@ component PhotoRow inherits Rectangle {
     }
 }
 
+component LineRow inherits Rectangle {
+    in property <Line> line;
+    height: body.preferred-height;
+    body := HorizontalLayout {
+        padding-top: line.kind == 0 ? 14px : 3px;
+        padding-bottom: line.kind == 0 ? 4px : 3px;
+        padding-left: line.kind == 0 ? 0px : line.kind == 3 ? 40px : 12px;
+        padding-right: 8px;
+        spacing: 10px;
+        if line.kind != 0 && line.kind != 3: Text {
+            width: 14px;
+            text: line.kind == 1 ? "•" : line.kind == 2 ? "–" : line.kind == 4 ? "×" : line.kind == 5 ? "!" : line.kind == 6 ? "✓" : "×";
+            color: line.kind == 1 ? Palette.accent : line.kind == 4 || line.kind == 7 ? Palette.removed : line.kind == 5 ? Palette.warn : line.kind == 6 ? Palette.added : Palette.muted;
+            font-size: 13px;
+            font-weight: 700;
+        }
+        VerticalLayout {
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: line.text;
+                color: line.kind == 0 ? Palette.text : line.kind == 3 ? Palette.muted : line.kind == 5 ? Palette.warn : Palette.text;
+                font-size: line.kind == 0 ? 12px : line.kind == 3 ? 12px : 13px;
+                font-weight: line.kind == 0 ? 700 : 400;
+                font-italic: line.kind == 3;
+                wrap: word-wrap;
+            }
+            if line.note != "": Text {
+                text: line.note;
+                color: Palette.muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+        if line.admin: VerticalLayout {
+            alignment: start;
+            Rectangle {
+                width: tag.preferred-width + 12px;
+                height: 18px;
+                border-radius: 4px;
+                background: Palette.warn.transparentize(0.85);
+                tag := Text {
+                    text: "admin";
+                    color: Palette.warn;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+// A scrolling list of plan lines in a card.
+component Lines inherits Card {
+    in property <[Line]> lines;
+    vertical-stretch: 1;
+    ListView {
+        x: 14px;
+        width: parent.width - 20px;
+        for l in root.lines: LineRow { line: l; }
+    }
+}
+
+component Busy inherits HorizontalLayout {
+    in property <string> text;
+    spacing: 12px;
+    alignment: start;
+    Spinner { indeterminate: true; width: 24px; height: 24px; }
+    Text { text: root.text; color: Palette.text; font-size: 14px; vertical-alignment: center; }
+}
+
+component Warning inherits Rectangle {
+    in property <string> text;
+    in property <string> action;
+    callback clicked;
+    height: max(52px, row.preferred-height);
+    border-radius: 10px;
+    background: Palette.warn.transparentize(0.88);
+    row := HorizontalLayout {
+        padding: 8px;
+        padding-left: 14px;
+        spacing: 12px;
+        Text {
+            text: root.text;
+            color: Palette.warn;
+            font-size: 13px;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+        if root.action != "": VerticalLayout {
+            alignment: center;
+            ActionButton { text: root.action; primary: false; clicked => { root.clicked(); } }
+        }
+    }
+}
+
+component Heading inherits VerticalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    horizontal-stretch: 1;
+    alignment: center;
+    Text { text: root.title; color: Palette.text; font-size: 22px; font-weight: 700; }
+    if root.subtitle != "": Text { text: root.subtitle; color: Palette.muted; font-size: 13px; wrap: word-wrap; }
+}
+
+component BackupRow inherits Rectangle {
+    in property <BackupItem> item;
+    callback restore(int);
+    height: 58px;
+    Rectangle {
+        y: 3px;
+        height: parent.height - 6px;
+        border-radius: 8px;
+        background: Palette.card;
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 10px;
+            spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text { text: item.created; color: Palette.text; font-size: 13px; font-weight: 600; overflow: elide; }
+                Text { text: item.detail; color: Palette.muted; font-size: 12px; overflow: elide; }
+            }
+            VerticalLayout {
+                alignment: center;
+                ActionButton {
+                    text: "Restaurar";
+                    primary: false;
+                    min-w: 100px;
+                    enabled: !item.closed;
+                    clicked => { root.restore(item.index); }
+                }
+            }
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     title: "Soplón";
     icon: @image-url("icon.png");
@@ -310,7 +473,38 @@ export component AppWindow inherits Window {
     in property <[PhotoItem]> photos;
     in property <bool> can-compare-photos;
 
+    // Undo, over the results: 0 none, 1 plan, 2 working, 3 how it went.
+    in property <int> undo-view: 0;
+    // Only when the comparison was between two saved photos.
+    in property <bool> can-undo;
+    in property <string> undo-title;
+    in property <string> undo-subtitle;
+    in property <[Line]> undo-lines;
+    in property <int> undo-steps;
+    in-out property <bool> undo-include;
+    in property <string> undo-warning;
+    in property <string> undo-papelera;
+    in property <bool> undo-can-restore;
+
+    // Backups page: 0 list, 1 restore plan, 2 working, 3 how it went.
+    in property <int> backup-view: 0;
+    in property <[BackupItem]> backups;
+    in property <string> backups-dir;
+    in property <string> backup-title;
+    in property <string> backup-subtitle;
+    in property <[Line]> backup-lines;
+    in property <int> backup-steps;
+    in property <string> backup-message;
+
     callback restart-elevated();
+    // Updates: only when the person presses the button.
+    in property <string> update-text;
+    in property <bool> update-busy;
+    in property <string> update-offer;
+    in property <bool> update-done;
+    callback check-update();
+    callback install-update();
+    callback restart-app();
     callback take-before();
     callback choose-installer();
     callback clear-installer();
@@ -323,6 +517,15 @@ export component AppWindow inherits Window {
     callback choose-photo(int, int);
     callback delete-photo(int);
     callback compare-photos();
+    callback undo-start();
+    callback undo-include-changed();
+    callback undo-confirm();
+    callback undo-cancel();
+    callback undo-restore();
+    callback open-papelera();
+    callback restore-start(int);
+    callback restore-confirm();
+    callback restore-cancel();
 
     HorizontalLayout {
         // Sidebar.
@@ -352,6 +555,12 @@ export component AppWindow inherits Window {
                     count: root.photos.length;
                     selected: root.page == 1;
                     clicked => { root.page = 1; root.page-changed(1); }
+                }
+                NavItem {
+                    text: "Copias de seguridad";
+                    count: root.backups.length;
+                    selected: root.page == 3;
+                    clicked => { root.page = 3; root.page-changed(3); }
                 }
                 NavItem {
                     text: "Acerca de";
@@ -466,7 +675,7 @@ export component AppWindow inherits Window {
             }
 
             // Watch: the results.
-            if root.page == 0 && root.stage == 3: VerticalLayout {
+            if root.page == 0 && root.stage == 3 && root.undo-view == 0: VerticalLayout {
                 spacing: 14px;
                 vertical-stretch: 1;
                 HorizontalLayout {
@@ -476,6 +685,10 @@ export component AppWindow inherits Window {
                         alignment: center;
                         Text { text: root.result-title; color: Palette.text; font-size: 22px; font-weight: 700; }
                         Text { text: root.result-subtitle; color: Palette.muted; font-size: 13px; }
+                    }
+                    if root.can-undo: VerticalLayout {
+                        alignment: center;
+                        ActionButton { text: "Deshacer instalación"; enabled: root.total > 0; primary: false; clicked => { root.undo-start(); } }
                     }
                     VerticalLayout {
                         alignment: center;
@@ -540,6 +753,105 @@ export component AppWindow inherits Window {
                 }
             }
 
+            // Undo: the plan, the work and how it went.
+            if root.page == 0 && root.stage == 3 && root.undo-view > 0: VerticalLayout {
+                spacing: 12px;
+                vertical-stretch: 1;
+                Heading { title: root.undo-title; subtitle: root.undo-subtitle; }
+                if root.undo-view == 1: CheckBox {
+                    text: "Incluir cambios en claves que ya existían";
+                    checked <=> root.undo-include;
+                    toggled => { root.undo-include-changed(); }
+                }
+                if root.undo-view == 1 && root.undo-warning != "": Warning {
+                    text: root.undo-warning;
+                    action: "Reiniciar como administrador";
+                    clicked => { root.restart-elevated(); }
+                }
+                if root.undo-view == 2: Busy { text: root.busy-text; }
+                if root.undo-view == 2: Rectangle { vertical-stretch: 1; }
+                if root.undo-view == 3 && root.undo-papelera != "": Text {
+                    text: "Copia de seguridad en " + root.undo-papelera;
+                    color: Palette.muted;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+                if root.undo-view != 2: Lines { lines: root.undo-lines; }
+                if root.message != "": Text { text: root.message; color: Palette.removed; font-size: 13px; wrap: word-wrap; }
+                if root.undo-view == 1: HorizontalLayout {
+                    spacing: 10px;
+                    alignment: end;
+                    ActionButton { text: "Cancelar"; primary: false; clicked => { root.undo-cancel(); } }
+                    ActionButton {
+                        text: root.undo-steps == 1 ? "Deshacer 1 cambio" : "Deshacer " + root.undo-steps + " cambios";
+                        enabled: root.undo-steps > 0;
+                        min-w: 160px;
+                        clicked => { root.undo-confirm(); }
+                    }
+                }
+                if root.undo-view == 3: HorizontalLayout {
+                    spacing: 10px;
+                    alignment: end;
+                    if root.undo-papelera != "": ActionButton { text: "Abrir carpeta"; primary: false; clicked => { root.open-papelera(); } }
+                    if root.undo-can-restore: ActionButton { text: "Restaurar"; primary: false; clicked => { root.undo-restore(); } }
+                    ActionButton { text: "Volver a los resultados"; clicked => { root.undo-cancel(); } }
+                }
+            }
+
+            // Backups: what each undo took away, to put it back.
+            if root.page == 3: VerticalLayout {
+                spacing: 12px;
+                vertical-stretch: 1;
+                if root.backup-view == 0: Heading {
+                    title: "Copias de seguridad";
+                    subtitle: "Cada vez que deshaces una instalación, Soplón guarda aquí lo que quitó. Restaurar vuelve a dejar lo que siga como lo dejó el deshacer.";
+                }
+                if root.backup-view > 0: Heading { title: root.backup-title; subtitle: root.backup-subtitle; }
+                if root.backup-view == 0 && root.backups.length == 0: Card {
+                    height: 100px;
+                    Text {
+                        text: "Todavía no hay copias: se crean al deshacer una instalación.";
+                        color: Palette.muted;
+                        font-size: 14px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                if root.backup-view == 0 && root.backups.length > 0: ListView {
+                    vertical-stretch: 1;
+                    for b in root.backups: BackupRow {
+                        item: b;
+                        restore(i) => { root.restore-start(i); }
+                    }
+                }
+                if root.backup-view == 0 && root.backups.length == 0: Rectangle { vertical-stretch: 1; }
+                if root.backup-view == 0 && root.backups-dir != "": Text {
+                    text: "Carpeta: " + root.backups-dir;
+                    color: Palette.muted;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+                if root.backup-view == 2: Busy { text: root.busy-text; }
+                if root.backup-view == 2: Rectangle { vertical-stretch: 1; }
+                if root.backup-view == 1 || root.backup-view == 3: Lines { lines: root.backup-lines; }
+                if root.backup-message != "": Text { text: root.backup-message; color: Palette.removed; font-size: 13px; wrap: word-wrap; }
+                if root.backup-view == 1: HorizontalLayout {
+                    spacing: 10px;
+                    alignment: end;
+                    ActionButton { text: "Cancelar"; primary: false; clicked => { root.restore-cancel(); } }
+                    ActionButton {
+                        text: root.backup-steps == 1 ? "Restaurar 1 cambio" : "Restaurar " + root.backup-steps + " cambios";
+                        enabled: root.backup-steps > 0;
+                        min-w: 160px;
+                        clicked => { root.restore-confirm(); }
+                    }
+                }
+                if root.backup-view == 3: HorizontalLayout {
+                    alignment: end;
+                    ActionButton { text: "Volver a la lista"; clicked => { root.restore-cancel(); } }
+                }
+            }
+
             // Saved photos.
             if root.page == 1: VerticalLayout {
                 spacing: 14px;
@@ -596,6 +908,45 @@ export component AppWindow inherits Window {
                             wrap: word-wrap;
                         }
                         Text { text: "Software libre con licencia MIT · github.com/JDULATE/soplon"; color: Palette.muted; font-size: 13px; }
+                    }
+                }
+                Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 10px;
+                        Text { text: "Actualizaciones"; color: Palette.text; font-size: 15px; font-weight: 700; }
+                        Text {
+                            text: "Soplón solo se conecta a internet cuando pulsas este botón: consulta la última versión en GitHub y, si la instalas, comprueba su SHA-256 antes de cambiar nada.";
+                            color: Palette.muted;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                        if root.update-text != "": Text {
+                            text: root.update-text;
+                            color: Palette.text;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            if root.update-busy: Spinner { indeterminate: true; width: 28px; height: 28px; }
+                            if !root.update-done && root.update-offer == "": ActionButton {
+                                text: "Buscar actualizaciones";
+                                primary: false;
+                                enabled: !root.update-busy;
+                                clicked => { root.check-update(); }
+                            }
+                            if !root.update-done && root.update-offer != "": ActionButton {
+                                text: root.update-offer;
+                                enabled: !root.update-busy;
+                                clicked => { root.install-update(); }
+                            }
+                            if root.update-done: ActionButton {
+                                text: "Reiniciar Soplón";
+                                clicked => { root.restart-app(); }
+                            }
+                        }
                     }
                 }
                 Card {

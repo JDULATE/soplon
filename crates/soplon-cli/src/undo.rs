@@ -2,7 +2,7 @@
 
 use soplon_core::filter::Filter;
 use soplon_core::store::Photo;
-use soplon_core::undo::{self, Journal, Outcome, Plan};
+use soplon_core::undo::{self, Journal, Outcome, Plan, SKIPPED_SHOWN};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
 
@@ -14,7 +14,7 @@ fn options(args: &mut Vec<String>) -> (bool, bool) {
     )
 }
 
-fn confirm(question: &str) -> Result<bool, String> {
+pub(crate) fn confirm(question: &str) -> Result<bool, String> {
     print!("{question} Escribe «si» para continuar: ");
     let _ = std::io::stdout().flush();
     let mut line = String::new();
@@ -89,9 +89,6 @@ fn run(_: &Plan) -> Result<(), String> {
     Err("solo funciona en Windows".into())
 }
 
-/// How many skipped items of each reason the plan lists without `--todo`.
-const SKIPPED_SHOWN: usize = 5;
-
 fn show_plan(p: &Plan, all: bool) {
     println!(
         "\nSoplón · deshacer los cambios entre {} y {}",
@@ -107,27 +104,15 @@ fn show_plan(p: &Plan, all: bool) {
     }
     if !p.skipped.is_empty() {
         println!("\nNO SE TOCARÁ ({})", p.skipped.len());
-        // Grouped by reason: noise alone can be thousands of cache files.
-        let mut reasons: Vec<&str> = Vec::new();
-        for s in &p.skipped {
-            if !reasons.contains(&s.why.as_str()) {
-                reasons.push(&s.why);
+        let limit = (!all).then_some(SKIPPED_SHOWN);
+        for g in undo::group_skipped(&p.skipped, limit) {
+            for what in &g.shown {
+                println!("  - {what}");
             }
-        }
-        for why in reasons {
-            let same: Vec<_> = p.skipped.iter().filter(|s| s.why == why).collect();
-            let shown = if all {
-                same.len()
-            } else {
-                same.len().min(SKIPPED_SHOWN)
-            };
-            for s in &same[..shown] {
-                println!("  - {}", s.what);
+            if g.more > 0 {
+                println!("  … y {} más", g.more);
             }
-            if shown < same.len() {
-                println!("  … y {} más", same.len() - shown);
-            }
-            println!("      {why}");
+            println!("      {}", g.why);
         }
         if !all && p.skipped.len() > SKIPPED_SHOWN {
             println!("  (--todo enseña la lista entera)");
@@ -209,15 +194,11 @@ pub fn restaura(args: &[String]) -> Result<(), String> {
         "\nSoplón · volver a dejar lo que se deshizo el {}",
         j.created
     );
-    let low: Vec<String> = exclude.iter().map(|e| e.to_lowercase()).collect();
-    let excluded = |what: &str| {
-        let w = what.to_lowercase();
-        low.iter().any(|e| w.contains(e))
-    };
-    let pending: Vec<_> = j.done.iter().rev().filter(|d| !d.restored).collect();
-    let already = j.done.len() - pending.len();
-    let (out, todo): (Vec<&undo::Done>, Vec<&undo::Done>) =
-        pending.into_iter().partition(|d| excluded(&d.what));
+    let undo::RestorePlan {
+        already,
+        todo,
+        excluded: out,
+    } = undo::restore_plan(&j, &exclude);
     if already > 0 {
         println!("\nYa restaurado antes: {already}");
     }
@@ -226,12 +207,12 @@ pub fn restaura(args: &[String]) -> Result<(), String> {
         todo.len()
     );
     for d in &todo {
-        println!("  • Revertir: {}", d.what);
+        println!("  • Revertir: {d}");
     }
     if !out.is_empty() {
         println!("\nNO SE TOCARÁ ({}), excluido con --excluir", out.len());
         for d in &out {
-            println!("  • {}", d.what);
+            println!("  • {d}");
         }
     }
     if simulate || todo.is_empty() {
@@ -264,17 +245,17 @@ fn restore(_: &std::path::Path, _: &[String]) -> Result<(), String> {
 }
 
 pub fn papeleras() -> Result<(), String> {
-    let all = undo::list(&undo::default_dir());
+    let all = undo::papeleras(&undo::default_dir());
     if all.is_empty() {
         println!("No hay papeleras: todavía no se ha deshecho nada.");
         return Ok(());
     }
     for p in &all {
-        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("?");
-        match Journal::load(p) {
+        let name = &p.name;
+        match &p.info {
             Ok(j) => println!(
                 "{name:<20} {:>3} cambios deshechos{}",
-                j.done.len(),
+                j.done,
                 if j.restored { " · restaurada" } else { "" }
             ),
             Err(e) => println!("{name:<20} (no se puede leer: {e})"),

@@ -25,12 +25,24 @@ eliges el instalador y Soplón lo abre), instalas, y pulsas **Comparar ahora**.
 Los cambios salen agrupados por categoría, con buscador y detalles al pulsar
 cada uno, y puedes guardarlos como **informe HTML** que se abre en cualquier
 navegador. En **Fotos guardadas** comparas dos fotos cualesquiera o las borras.
-Si no la abriste como administrador, te ofrece reiniciarla así. Por ahora,
-deshacer solo está en la terminal.
+Si no la abriste como administrador, te ofrece reiniciarla así.
+
+Después de comparar dos fotos guardadas, **Deshacer instalación** enseña el
+mismo plan que `soplon deshacer` (lo que hará, lo que no tocará y por qué, y
+lo que no se puede deshacer) y no cambia nada hasta que pulsas **Deshacer N
+cambios**. La casilla «Incluir cambios en claves que ya existían» equivale a
+`--incluir-cambios`. Al terminar te dice qué se hizo, qué se omitió y qué
+falló, y dónde quedó la copia de seguridad. En **Copias de seguridad** están
+todas las copias, y **Restaurar** vuelve a dejar lo que siga como lo dejó el
+deshacer.
 
 | Vigilar | Fotos guardadas |
 |---|---|
 | ![Pasos para vigilar una instalación](docs/inicio.png) | ![Lista de fotos guardadas](docs/fotos.png) |
+
+| Deshacer | Copias de seguridad |
+|---|---|
+| ![Plan para deshacer una instalación](docs/deshacer.png) | ![Lista de copias de seguridad](docs/copias.png) |
 
 ## Uso en la terminal
 
@@ -68,6 +80,24 @@ Para el informe completo usa `--todo`; para JSON, `--json`; y para guardarlo
 como página web, `--html informe.html`. Las fotos se
 guardan en `%LOCALAPPDATA%\soplon\fotos`. Abre la terminal **como
 administrador** para que Soplón vea también las tareas programadas.
+
+## Actualizar
+
+Soplón solo se conecta a internet cuando tú se lo pides; nunca al arrancar ni
+en segundo plano. En la app está en **Acerca de → Buscar actualizaciones**; en
+la terminal:
+
+```text
+soplon actualiza --comprobar   # solo dice si hay una versión nueva y qué trae
+soplon actualiza               # la descarga e instala, después de preguntar
+```
+
+`soplon actualiza` pregunta a GitHub por la última versión, descarga su zip y
+el `.sha256`, comprueba que la huella SHA-256 coincide y cambia `soplon.exe` y
+`soplon-app.exe` en la carpeta donde están. Si algo no cuadra, no toca nada.
+Las versiones anteriores quedan como `.old` y se borran solas la próxima vez
+que abres Soplón. Si lo tienes en Archivos de programa, hace falta abrir la
+terminal como administrador. Con `--si` no pregunta.
 
 ## Deshacer
 
