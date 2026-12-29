@@ -84,7 +84,8 @@ administrador** para que Soplón vea también las tareas programadas.
 ## Actualizar
 
 Soplón solo se conecta a internet cuando tú se lo pides; nunca al arrancar ni
-en segundo plano.
+en segundo plano. En la app está en **Acerca de → Buscar actualizaciones**; en
+la terminal:
 
 ```text
 soplon actualiza --comprobar   # solo dice si hay una versión nueva y qué trae
