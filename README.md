@@ -25,12 +25,24 @@ eliges el instalador y Soplón lo abre), instalas, y pulsas **Comparar ahora**.
 Los cambios salen agrupados por categoría, con buscador y detalles al pulsar
 cada uno, y puedes guardarlos como **informe HTML** que se abre en cualquier
 navegador. En **Fotos guardadas** comparas dos fotos cualesquiera o las borras.
-Si no la abriste como administrador, te ofrece reiniciarla así. Por ahora,
-deshacer solo está en la terminal.
+Si no la abriste como administrador, te ofrece reiniciarla así.
+
+Después de comparar dos fotos guardadas, **Deshacer instalación** enseña el
+mismo plan que `soplon deshacer` (lo que hará, lo que no tocará y por qué, y
+lo que no se puede deshacer) y no cambia nada hasta que pulsas **Deshacer N
+cambios**. La casilla «Incluir cambios en claves que ya existían» equivale a
+`--incluir-cambios`. Al terminar te dice qué se hizo, qué se omitió y qué
+falló, y dónde quedó la copia de seguridad. En **Copias de seguridad** están
+todas las copias, y **Restaurar** vuelve a dejar lo que siga como lo dejó el
+deshacer.
 
 | Vigilar | Fotos guardadas |
 |---|---|
 | ![Pasos para vigilar una instalación](docs/inicio.png) | ![Lista de fotos guardadas](docs/fotos.png) |
+
+| Deshacer | Copias de seguridad |
+|---|---|
+| ![Plan para deshacer una instalación](docs/deshacer.png) | ![Lista de copias de seguridad](docs/copias.png) |
 
 ## Uso en la terminal
 
