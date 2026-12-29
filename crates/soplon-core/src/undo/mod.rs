@@ -10,8 +10,14 @@
 //! Photos keep registry values whole but not file contents, so files that
 //! a program changed or deleted cannot be brought back.
 
+mod listing;
 #[cfg(windows)]
 pub mod win;
+
+pub use listing::{
+    Papelera, RestorePlan, SKIPPED_SHOWN, SkipGroup, Summary, group_skipped, papeleras,
+    restore_plan,
+};
 
 use crate::Error;
 use crate::diff::{Change, diff};

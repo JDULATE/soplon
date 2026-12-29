@@ -338,21 +338,13 @@ fn remove(args: &[String]) -> Result<(), String> {
 
 const PER_CATEGORY: usize = 10;
 
-/// The user's own noise rules: %LOCALAPPDATA%\soplon\ruido.txt.
-fn rules_file() -> PathBuf {
-    let photos = dir();
-    photos
-        .parent()
-        .map_or(photos.clone(), PathBuf::from)
-        .join("ruido.txt")
-}
-
-/// The built-in noise rules plus the user's own, or none with --sin-filtro.
+/// The built-in noise rules plus the user's own
+/// (%LOCALAPPDATA%\soplon\ruido.txt), or none with --sin-filtro.
 fn noise_filter(unfiltered: bool) -> Result<Filter, String> {
     if unfiltered {
         Ok(Filter::none())
     } else {
-        Filter::with_user_file(&rules_file())
+        Filter::user()
     }
 }
 
